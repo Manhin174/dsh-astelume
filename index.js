@@ -1,0 +1,48 @@
+import { credentialKey } from '@deepseek-ai/dsh-credentials';
+import { LlmAdapter, LlmError, attributionHeaders } from '@deepseek-ai/dsh-llm';
+import { PROVIDER, OWNER } from './src/contract.js';
+import { Vault } from './src/vault.js';
+import { SiteApi } from './src/http.js';
+import { DeviceFlow } from './src/device.js';
+import { AstelumeState } from './src/state.js';
+import { adapterClass } from './src/provider.js';
+import { actions, registerRoutes } from './src/host.js';
+
+export const inject = ['llm', 'credentials'];
+export function apply(ctx) {
+  const credentials = ctx.get('credentials');
+  if (typeof credentials?.modifyRecord !== 'function') throw new Error('Astelume requires credentials record APIs');
+  const recordKey = credentialKey(OWNER, 'device');
+  const vault = new Vault(credentials, recordKey);
+  const api = new SiteApi(vault);
+  const lifetime = new AbortController();
+  let registration; let directory; let disposed = false; let syncGeneration = 0;
+  const refreshDirectory = () => { if (!disposed) registration?.replace([PROVIDER]); };
+  const state = new AstelumeState(api, vault, refreshDirectory);
+  const Adapter = adapterClass({ LlmAdapter, LlmError, attributionHeaders });
+  const adapter = new Adapter(state, vault);
+  const sync = async () => {
+    const generation = ++syncGeneration;
+    const connected = await vault.configured();
+    if (disposed || generation !== syncGeneration) return;
+    if (connected && !registration) {
+      registration = ctx.llm.registerAdapter([PROVIDER], adapter);
+      directory = ctx.llm.registerConfigurableProviders([{ provider: PROVIDER, displayName: 'Astelume', settingsNs: OWNER,
+        settingsPath: [], defaultBaseURL: 'https://astelume.cc.cd' }]);
+    } else if (!connected) {
+      directory?.(); registration?.(); directory = registration = undefined; state.clear();
+    }
+  };
+  const device = new DeviceFlow(api, vault, async () => { await sync(); await state.refresh(lifetime.signal); });
+  const operations = actions({ api, vault, device, state, onConnection: sync, lifetime: lifetime.signal });
+  ctx.on('credentials/record-updated', key => {
+    if (key === recordKey) sync().catch(() => {});
+  });
+  ctx.inject(['webServer', 'connection'], routeCtx => registerRoutes(routeCtx, operations));
+  // Only plugin-owned state is registered; existing providers and selections are untouched.
+  ctx.effect(() => {
+    const interval = setInterval(() => { state.refresh(lifetime.signal).catch(() => {}); }, 60000); interval.unref?.();
+    return () => { disposed = true; lifetime.abort(); clearInterval(interval); device.dispose(); directory?.(); registration?.(); state.clear(); };
+  }, 'dsh-astelume lifetime');
+  sync().then(() => { if (!disposed) return state.refresh(lifetime.signal); }).catch(() => {});
+}

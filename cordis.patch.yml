@@ -1,0 +1,4 @@
+# Adds exactly one independent package row. No overrides or default selection.
+- insert:
+    - id: astelume-provider
+      name: dsh-astelume

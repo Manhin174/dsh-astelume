@@ -1,0 +1,36 @@
+{
+  "name": "dsh-astelume",
+  "version": "0.1.0",
+  "description": "Independent Astelume provider with device authorization, account status and versioned routing preferences for DSH",
+  "type": "module",
+  "license": "MIT",
+  "main": "./index.js",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "check": "node scripts/check.mjs"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": ["index.js", "client.js", "src/", "test/", "scripts/", "locale/", "icon.svg", "cordis.patch.yml", "README.md", "LICENSE", "NOTICE.md"],
+  "engines": { "node": ">=24.9.0" },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-locale", "@deepseek-ai/dsh-client-ui-plugin-manager"]
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-credentials": "^0.2.2-rc.1",
+    "@deepseek-ai/dsh-llm": "^0.2.2-rc.1"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-credentials": { "optional": true },
+    "@deepseek-ai/dsh-llm": { "optional": true }
+  }
+}

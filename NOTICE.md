@@ -1,0 +1,9 @@
+# Provenance and verification boundaries
+
+This root-workspace package is an independent implementation, not a renamed or bundled NearToken plugin. The package/module id `dsh-astelume`, provider `astelume`, credential owner, Host route prefix, plugin configuration slot, original SVG artwork and locale copy are separate. This revision neither reads nor modifies `dsh-neartoken@0.24.0`; no NearToken runtime code, artwork or translations were copied into this revision.
+
+Official DSH contracts were consulted through the `cordis-plugin-development` skill, Host Inspect Service/Event/Config providers and installed official package references at 0.2.2-rc.1. Host `llm`, credentials record methods, webServer registration, Connection request admission and credentials update event were inspected. The Client does **not** depend on a nonexistent Client `llm` service.
+
+The live Client Inspect queries in the final local verification returned the keyed `plugins.bundle.config` contract and the installed theme token set. The configuration registration uses `plugins.bundle.config`, keyed by `dsh-astelume`, with locale and `view` props; CSS uses only the inspected aliases. Local loader/registration tests are not a substitute for a successful live mount or rendered accessibility review. A prior build was also installed and restarted in an isolated official DSH runtime; that evidence does not establish authenticated account operation or the final archive's lifecycle. Packaging does not install into or change the current desktop profile, deploy the gateway, authenticate externally, or generate a model response.
+
+The MIT license covers this package's original code and artwork. Official DSH runtime peer packages are supplied by DSH and are not bundled. Endpoint declarations are not paid supplier interoperability evidence. Image/media inputs and generation remain gated. Referral site-credit is not advertised as a 5% price discount.
