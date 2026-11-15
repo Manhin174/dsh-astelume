@@ -10,6 +10,30 @@ test('routing document accepts legacy null policy and ordered custom groups', ()
   assert.throws(() => routingPolicy({ ...policy, groups: ['fast'] }), /CUSTOM_GROUPS_MUST_BE_EMPTY/);
 });
 
+test('routing policy preserves omitted compatibility fields and validates the server snapshot', () => {
+  const base = { version: 4, mode: 'custom', groups: [], model_groups: { model: ['fast', 'safe'] }, max_group_ratio: 5, max_requests_per_minute: 60 };
+  const legacy = routingPolicy(base);
+  assert.equal(Object.hasOwn(legacy, 'auto_failover'), false);
+  assert.equal(Object.hasOwn(legacy, 'include_future_models'), false);
+  assert.equal(Object.hasOwn(legacy, 'authorized_models'), false);
+  assert.equal(Object.hasOwn(legacy, 'model_max_group_ratios'), false);
+
+  const policy = routingPolicy({ ...base, auto_failover: false, include_future_models: false,
+    authorized_models: ['model'], model_max_group_ratios: { model: 0 } });
+  assert.equal(policy.auto_failover, false);
+  assert.equal(policy.include_future_models, false);
+  assert.deepEqual(policy.authorized_models, ['model']);
+  assert.deepEqual({ ...policy.model_max_group_ratios }, { model: 0 });
+  assert.throws(() => routingPolicy({ ...base, authorized_models: null }), /INVALID_AUTHORIZED_MODELS/);
+  assert.throws(() => routingPolicy({ ...base, model_max_group_ratios: { other: 1 } }), /INVALID_MODEL_GROUP_RATIO/);
+  assert.throws(() => routingPolicy({ ...base, auto_failover: null }), /INVALID_AUTO_FAILOVER/);
+  assert.throws(() => routingPolicy({ ...base, unknown_field: true }), /UNKNOWN_ROUTING_FIELD/);
+});
+
+test('versioned routing reset tombstone retains its CAS version and native semantics', () => {
+  assert.deepEqual(routingDocument({ success: true, data: { version: 7, policy: null, legacy: true } }), { version: 7, policy: null, legacy: true });
+});
+
 test('authenticated catalog parser preserves evidence and group ratios', () => {
   const rows = catalogFromCatalog({ success: true, data: [{ model_name: 'm', enable_groups: ['fast'], supported_endpoint_types: ['openai'], reasoning_levels: ['low'], protocol_evidence: 'PARTIAL_EXACT_ROUTE_EVIDENCE' }], group_ratio: { fast: 0 } });
   assert.deepEqual(rows[0], { id: 'm::fast::openai', model: 'm', group: 'fast', protocol: 'openai', ratio: 0, protocol_evidence: 'PARTIAL_EXACT_ROUTE_EVIDENCE', context_window: null, max_tokens: null, reasoning: ['low'] });

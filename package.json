@@ -1,6 +1,6 @@
 {
   "name": "dsh-astelume",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Independent Astelume provider with device authorization, account status and versioned routing preferences for DSH",
   "type": "module",
   "license": "MIT",

@@ -20,5 +20,8 @@ test('client loader registers exact bundle slot, matching locales and no client 
   assert.deepEqual(Object.keys(dictionaries.en).sort(), Object.keys(dictionaries.zh).sort());
   assert.match(dictionaries.en.mediaNote, /remain gated/);
   assert.match(dictionaries.en.reward, /not a 5% price discount/);
+  assert.match(dictionaries.en.routingFields, /failover/);
+  assert.match(dictionaries.zh.routingFields, /故障转移/);
+  assert.match(dictionaries.en.legacyReset, /native/);
   assert.equal(disposed, false);
 });

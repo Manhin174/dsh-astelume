@@ -33,3 +33,13 @@ test('config writes use one CAS and do not retry unknown outcomes', async () => 
   await assert.rejects(() => state.saveConfig(0, preferences), /NETWORK_UNAVAILABLE/);
   assert.equal(writes, 1); assert.equal(state.config.version, 0);
 });
+
+test('routing proposals preserve optional booleans and per-model ceilings without manufacturing snapshots', async () => {
+  const state = new AstelumeState({ request: async path => values[path] }, { configured: async () => true });
+  await state.refresh();
+  const result = state.routingProposal({ version: 0, mode: 'fixed', groups: ['safe'], model_groups: {}, max_group_ratio: 1, max_requests_per_minute: 60,
+    auto_failover: false, include_future_models: false, model_max_group_ratios: {} });
+  assert.equal(result.body.auto_failover, false);
+  assert.equal(result.body.include_future_models, false);
+  assert.equal(Object.hasOwn(result.body, 'authorized_models'), false);
+});

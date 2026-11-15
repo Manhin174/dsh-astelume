@@ -34,8 +34,20 @@ export function stringList(value, max = 2000) {
   ensure(new Set(value).size === value.length, 'DUPLICATE_VALUE');
   return [...value];
 }
+const ROUTING_REQUIRED_FIELDS = Object.freeze(['version', 'mode', 'groups', 'model_groups', 'max_group_ratio', 'max_requests_per_minute']);
+const ROUTING_OPTIONAL_FIELDS = Object.freeze(['auto_failover', 'include_future_models', 'authorized_models', 'model_max_group_ratios']);
+const ROUTING_FIELDS = new Set([...ROUTING_REQUIRED_FIELDS, ...ROUTING_OPTIONAL_FIELDS]);
+
+function exactModelList(value, code, max = 5000) {
+  ensure(Array.isArray(value) && value.length <= max && value.every(model => text(model, 255) && !model.includes('*')), code);
+  ensure(new Set(value).size === value.length, 'DUPLICATE_VALUE');
+  return [...value];
+}
+
 export function routingPolicy(input) {
   ensure(object(input), 'INVALID_ROUTING');
+  ensure(Object.keys(input).every(field => ROUTING_FIELDS.has(field)), 'UNKNOWN_ROUTING_FIELD');
+  ensure(ROUTING_REQUIRED_FIELDS.every(field => Object.hasOwn(input, field) && input[field] !== null), 'INVALID_ROUTING');
   ensure(['fixed', 'auto', 'custom'].includes(input.mode), 'INVALID_ROUTING_MODE');
   const groups = stringList(input.groups, 64);
   ensure(groups.every(group => text(group, 64) && group !== 'auto'), 'INVALID_GROUP');
@@ -56,12 +68,35 @@ export function routingPolicy(input) {
   ensure(Object.keys(modelGroups).length <= 1000, 'TOO_MANY_MODEL_GROUPS');
   ensure(Number.isFinite(input.max_group_ratio) && input.max_group_ratio >= 0 && input.max_group_ratio <= 1000000, 'INVALID_GROUP_RATIO');
   ensure(Number.isSafeInteger(input.max_requests_per_minute) && input.max_requests_per_minute >= 1 && input.max_requests_per_minute <= 10000, 'INVALID_RATE_LIMIT');
-  return { version: version(input.version), mode: input.mode, groups, model_groups: modelGroups,
+
+  const result = { version: version(input.version), mode: input.mode, groups, model_groups: modelGroups,
     max_group_ratio: input.max_group_ratio, max_requests_per_minute: input.max_requests_per_minute };
+  if (Object.hasOwn(input, 'auto_failover')) {
+    ensure(typeof input.auto_failover === 'boolean', 'INVALID_AUTO_FAILOVER'); result.auto_failover = input.auto_failover;
+  }
+  if (Object.hasOwn(input, 'include_future_models')) {
+    ensure(typeof input.include_future_models === 'boolean', 'INVALID_INCLUDE_FUTURE_MODELS'); result.include_future_models = input.include_future_models;
+  }
+  if (Object.hasOwn(input, 'authorized_models')) result.authorized_models = exactModelList(input.authorized_models, 'INVALID_AUTHORIZED_MODELS');
+  if (Object.hasOwn(input, 'model_max_group_ratios')) {
+    ensure(object(input.model_max_group_ratios), 'INVALID_MODEL_GROUP_RATIOS');
+    const ratios = Object.create(null);
+    ensure(Object.keys(input.model_max_group_ratios).length <= 1000, 'TOO_MANY_MODEL_GROUP_RATIOS');
+    for (const [model, ratio] of Object.entries(input.model_max_group_ratios)) {
+      ensure(input.mode === 'custom' && Object.hasOwn(modelGroups, model), 'INVALID_MODEL_GROUP_RATIO');
+      ensure(Number.isFinite(ratio) && ratio >= 0 && ratio <= 1000000, 'INVALID_MODEL_GROUP_RATIO');
+      ratios[model] = ratio;
+    }
+    result.model_max_group_ratios = ratios;
+  }
+  return result;
 }
+export function routingAutoFailover(policy) { return policy?.auto_failover !== false; }
+export function routingIncludesFutureModels(policy) { return policy?.include_future_models !== false; }
 export function routingDocument(value) {
   const doc = unwrap(value);
-  ensure(object(doc) && Object.hasOwn(doc, 'policy') && typeof doc.legacy === 'boolean', 'INVALID_ROUTING_DOCUMENT');
+  ensure(object(doc) && Object.hasOwn(doc, 'policy') && Object.hasOwn(doc, 'version') && typeof doc.legacy === 'boolean', 'INVALID_ROUTING_DOCUMENT');
+  ensure(Object.keys(doc).every(field => ['version', 'policy', 'legacy'].includes(field)), 'UNKNOWN_ROUTING_DOCUMENT_FIELD');
   const policy = doc.policy === null ? null : routingPolicy(doc.policy);
   ensure(version(doc.version) === (policy?.version ?? doc.version), 'ROUTING_VERSION_MISMATCH');
   ensure(doc.legacy === (policy === null), 'INVALID_ROUTING_LEGACY');

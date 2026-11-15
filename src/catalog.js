@@ -1,6 +1,7 @@
 import { ensure, object, text, PluginError, unwrap } from './contract.js';
 
 export const PROTOCOLS = Object.freeze({ openai: '/v1/chat/completions', 'openai-response': '/v1/responses', anthropic: '/v1/messages', gemini: '/v1beta/models/{model}:streamGenerateContent?alt=sse' });
+export const NATIVE_CATALOG_EVIDENCE = 'NATIVE_AUTHORIZED_NOT_SUPPLIER_TESTED';
 export function routeId(model, group, protocol) { return [model, group, protocol].map(encodeURIComponent).join('::'); }
 export function parseRoute(id) {
   const parts = id.split('::'); ensure(parts.length === 3, 'INVALID_MODEL_ROUTE');
@@ -31,18 +32,27 @@ export function catalogFromCatalog(value) {
   }
   return rows;
 }
-export function routeAllowed(row, document) {
-  if (!document || row.group === 'auto' || row.ratio === null) return false;
+export function routeAllowed(row, document, rows = []) {
+  if (!document || row.group === 'auto' || !Number.isFinite(row.ratio) || row.ratio < 0) return false;
   if (document.legacy && document.policy === null) return true;
   const policy = document.policy;
   if (!policy) return false;
   const groups = policy.mode === 'custom' ? policy.model_groups[row.model] : policy.groups;
-  // The authenticated catalog has already applied the backend's zero-ceiling
-  // first-group anchor, token permissions and live channel availability.
-  return groups?.includes(row.group) === true && (policy.max_group_ratio === 0 || row.ratio <= policy.max_group_ratio);
+  if (!groups?.includes(row.group) || policy.auto_failover === false && row.group !== groups[0]) return false;
+  if (policy.include_future_models === false && !policy.authorized_models?.includes(row.model)) return false;
+  let ceiling = Object.hasOwn(policy.model_max_group_ratios ?? {}, row.model)
+    ? policy.model_max_group_ratios[row.model] : policy.max_group_ratio;
+  if (ceiling === 0) {
+    // Use a present first-group ratio, never a guessed fallback ratio. If the
+    // first group is absent, the authenticated server catalog owns the anchor.
+    const anchor = rows.find(candidate => candidate.model === row.model && candidate.group === groups[0]);
+    if (!anchor || !Number.isFinite(anchor.ratio) || anchor.ratio < 0) return true;
+    ceiling = anchor.ratio;
+  }
+  return row.ratio <= ceiling;
 }
 export function effectiveCatalog(rows, document) {
-  const allowed = rows.filter(row => routeAllowed(row, document));
+  const allowed = rows.filter(row => routeAllowed(row, document, rows));
   const policy = document?.policy;
   if (!policy) return allowed;
   // Keep each model's ordered fallback preference without inventing an auto
