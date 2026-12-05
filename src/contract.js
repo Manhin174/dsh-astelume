@@ -2,11 +2,13 @@ export const BASE_URL = 'https://astelume.cc.cd';
 export const PROVIDER = 'astelume';
 export const OWNER = 'dsh-astelume';
 export const PREFIX = '/astelume-plugin';
+export const SCOPES = Object.freeze(['inference', 'account:read', 'catalog:read', 'media', 'routing:write']);
 export const PATHS = Object.freeze({
   start: '/api/astelume/dsh/device/start', poll: '/api/astelume/dsh/device/poll',
   account: '/api/astelume/dsh/account', config: '/api/astelume/dsh/config',
   routing: '/api/astelume/dsh/routing', catalog: '/api/astelume/dsh/catalog',
-  revoke: '/api/astelume/dsh/device/revoke',
+  revoke: '/api/astelume/dsh/device/revoke', deviceStatus: '/api/astelume/dsh/device/status',
+  imageCatalog: '/api/astelume/dsh/media/capabilities', imageSubmit: '/api/astelume/dsh/media/submit',
 });
 export class PluginError extends Error {
   constructor(code, status = 400) { super(code); this.name = 'AstelumeError'; this.code = code; this.status = status; }
@@ -96,13 +98,27 @@ export function routingIncludesFutureModels(policy) { return policy?.include_fut
 export function routingDocument(value) {
   const doc = unwrap(value);
   ensure(object(doc) && Object.hasOwn(doc, 'policy') && Object.hasOwn(doc, 'version') && typeof doc.legacy === 'boolean', 'INVALID_ROUTING_DOCUMENT');
-  ensure(Object.keys(doc).every(field => ['version', 'policy', 'legacy'].includes(field)), 'UNKNOWN_ROUTING_DOCUMENT_FIELD');
+  ensure(Object.keys(doc).every(field => ['version', 'policy', 'legacy', 'authorization', 'expires_at'].includes(field)), 'UNKNOWN_ROUTING_DOCUMENT_FIELD');
   const policy = doc.policy === null ? null : routingPolicy(doc.policy);
   ensure(version(doc.version) === (policy?.version ?? doc.version), 'ROUTING_VERSION_MISMATCH');
   ensure(doc.legacy === (policy === null), 'INVALID_ROUTING_LEGACY');
-  return { version: doc.version, policy, legacy: doc.legacy };
+  const result = { version: doc.version, policy, legacy: doc.legacy };
+  if (doc.authorization !== undefined) {
+    const a = doc.authorization;
+    ensure(object(a) && object(a.model_groups) && Number.isFinite(a.max_group_ratio) && a.max_group_ratio >= 0 && a.max_group_ratio <= 1000000, 'INVALID_ROUTING_AUTHORIZATION');
+    const models = exactModelList(a.models, 'INVALID_AUTHORIZED_MODELS'); const groups = Object.create(null);
+    for (const [model, values] of Object.entries(a.model_groups)) {
+      ensure(models.includes(model), 'INVALID_ROUTING_AUTHORIZATION'); groups[model] = stringList(values, 64);
+      ensure(groups[model].every(group => text(group, 64) && group !== 'auto'), 'INVALID_ROUTING_AUTHORIZATION');
+    }
+    result.authorization = { models, model_groups: groups, max_group_ratio: a.max_group_ratio };
+  }
+  if (doc.expires_at !== undefined) {
+    ensure(Number.isSafeInteger(doc.expires_at) && doc.expires_at >= 0, 'INVALID_DEVICE_EXPIRY'); result.expires_at = doc.expires_at;
+  }
+  return result;
 }
-export function preferences(value) {
+export function preferences(value, { allowImage = true } = {}) {
   ensure(object(value), 'INVALID_CONFIG');
   const enabled_models = value.enabled_models === null ? null : stringList(value.enabled_models, 1000);
   const selection = value.selection === null ? null : (() => {
@@ -111,15 +127,26 @@ export function preferences(value) {
     ensure(value.selection.reasoning === null || text(value.selection.reasoning, 32), 'INVALID_REASONING');
     return { model: value.selection.model, group: value.selection.group, protocol: value.selection.protocol, reasoning: value.selection.reasoning };
   })();
-  // No unknown field is echoed to the browser or persisted. Image admission is closed.
-  ensure(value.image_generation === false, 'IMAGE_CAPABILITY_UNVERIFIED');
-  return { enabled_models, selection, image_generation: false };
+  // A preference is not a device grant. Media scope and current capability are
+  // checked separately on each request; only the human UI may turn this on.
+  ensure(typeof value.image_generation === 'boolean', 'INVALID_IMAGE_PREFERENCE');
+  if (!allowImage && value.image_generation === true) throw new PluginError('IMAGE_CAPABILITY_UNVERIFIED');
+  return { enabled_models, selection, image_generation: value.image_generation };
 }
 export function configDocument(value) {
   const v = unwrap(value);
-  return { version: version(v.version), config: preferences(v.config) };
+  return { version: version(v.version), config: preferences(v.config, { allowImage: true }) };
 }
 export const EMPTY_CONFIG = Object.freeze({ enabled_models: null, selection: null, image_generation: false });
+export function deviceStatus(value) {
+  const data = unwrap(value);
+  ensure(object(data) && Number.isSafeInteger(data.device_id) && data.device_id > 0 &&
+    Array.isArray(data.scopes) && data.scopes.every(scope => SCOPES.includes(scope)) && new Set(data.scopes).size === data.scopes.length &&
+    Number.isSafeInteger(data.expires_at) && data.expires_at >= 0 && typeof data.requires_reauthorization === 'boolean', 'INVALID_DEVICE_STATUS');
+  ensure(data.requires_reauthorization || data.expires_at > 0, 'INVALID_DEVICE_EXPIRY');
+  if (data.expires_at > 0 && data.expires_at * 1000 <= Date.now()) throw new PluginError('DEVICE_EXPIRED', 401);
+  return { device_id: data.device_id, scopes: [...data.scopes], expires_at: data.expires_at, requires_reauthorization: data.requires_reauthorization };
+}
 export function publicAccount(value) {
   const a = unwrap(value);
   const quota = x => object(x) && Number.isSafeInteger(x.amount) && x.amount >= 0 && x.currency === 'SITE_QUOTA'

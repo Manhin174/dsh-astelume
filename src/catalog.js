@@ -2,6 +2,31 @@ import { ensure, object, text, PluginError, unwrap } from './contract.js';
 
 export const PROTOCOLS = Object.freeze({ openai: '/v1/chat/completions', 'openai-response': '/v1/responses', anthropic: '/v1/messages', gemini: '/v1beta/models/{model}:streamGenerateContent?alt=sse' });
 export const NATIVE_CATALOG_EVIDENCE = 'NATIVE_AUTHORIZED_NOT_SUPPLIER_TESTED';
+const VISION_MODEL_RE = /^(?:claude-(?:3|4)|gpt-(?:4o|4\.1|4\.5|5|o1|o3|o4)|chatgpt-4o|gemini-(?:1\.5|2|2\.5|3)|qwen(?:2\.5|3)?-vl|qvq|glm-4v|glm-4\.5v|doubao-.*vision|kimi-vl|llama-3\.2-.*vision|pixtral|mistral-small-3\.1)/i;
+const PROTOCOL_ORDER = ['openai', 'openai-response', 'anthropic', 'gemini'];
+
+export function inferInputModalities(modelName, declaredModalities, visionFlag) {
+  if (Array.isArray(declaredModalities)) {
+    const valid = [...new Set(declaredModalities.filter(m => m === 'text' || m === 'image'))];
+    if (valid.length > 0) return valid.includes('text') ? valid : ['text', ...valid];
+  }
+  if (visionFlag === true) return ['text', 'image'];
+  if (visionFlag === false) return ['text'];
+  const bare = String(modelName ?? '').replace(/^(?:anthropic|openai|google|meta|xai|mistralai)\//i, '');
+  return VISION_MODEL_RE.test(bare) ? ['text', 'image'] : ['text'];
+}
+
+export function preferredProtocol(modelName, protocols) {
+  const list = Array.isArray(protocols) ? protocols.filter(p => Object.hasOwn(PROTOCOLS, p)) : [];
+  if (!list.length) return null;
+  const bare = String(modelName ?? '').replace(/^(?:anthropic|openai|google)\//i, '').toLowerCase();
+  if (bare.startsWith('claude') && list.includes('anthropic')) return 'anthropic';
+  if (bare.startsWith('gemini') && list.includes('gemini')) return 'gemini';
+  if (/^(?:gpt-5|o1|o3|o4|codex)/.test(bare) && list.includes('openai-response')) return 'openai-response';
+  for (const p of PROTOCOL_ORDER) if (list.includes(p)) return p;
+  return list[0];
+}
+
 export function routeId(model, group, protocol) { return [model, group, protocol].map(encodeURIComponent).join('::'); }
 export function parseRoute(id) {
   const parts = id.split('::'); ensure(parts.length === 3, 'INVALID_MODEL_ROUTE');
@@ -27,6 +52,7 @@ export function catalogFromCatalog(value) {
         context_window: Number.isSafeInteger(m.context_window) && m.context_window > 0 ? m.context_window : null,
         max_tokens: Number.isSafeInteger(m.max_tokens) && m.max_tokens > 0 ? m.max_tokens : null,
         reasoning: Array.isArray(m.reasoning_levels) ? [...new Set(m.reasoning_levels.filter(x => text(x, 32)))] : [],
+        input_modalities: inferInputModalities(m.model_name, m.input_modalities, m.vision),
       });
     }
   }

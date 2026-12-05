@@ -1,5 +1,5 @@
 import { randomBytes, createHash } from 'node:crypto';
-import { PATHS, PluginError, ensure, text, safeSiteLink } from './contract.js';
+import { PATHS, SCOPES, PluginError, ensure, text, safeSiteLink } from './contract.js';
 
 export class DeviceFlow {
   constructor(api, vault, changed = () => {}, clock = () => Date.now()) {
@@ -8,25 +8,28 @@ export class DeviceFlow {
   }
   view() {
     const p = this.pending;
-    return p ? { user_code: p.user_code, verification_uri: p.verification_uri, expires_at: p.expires_at, interval: p.interval, status: p.status } : null;
+    return p ? { user_code: p.user_code, verification_uri: p.verification_uri, expires_at: p.expires_at, interval: p.interval, status: p.status,
+      ...(p.requested_scopes ? { requested_scopes: p.requested_scopes } : {}) } : null;
   }
-  start(device_name = 'DSH Astelume') {
+  start(device_name = 'DSH Astelume', scopes) {
     if (this.starting) return this.starting;
     if (this.pending) return Promise.resolve(this.view());
-    const attempt = this.startOnce(device_name);
+    const attempt = this.startOnce(device_name, scopes);
     this.starting = attempt;
     attempt.finally(() => { if (this.starting === attempt) this.starting = null; }).catch(() => {});
     return attempt;
   }
-  async startOnce(device_name) {
+  async startOnce(device_name, scopes) {
     ensure(text(device_name, 80), 'INVALID_DEVICE_NAME');
+    if (scopes !== undefined) ensure(Array.isArray(scopes) && scopes.length > 0 && scopes.length <= SCOPES.length &&
+      new Set(scopes).size === scopes.length && scopes.every(scope => SCOPES.includes(scope)), 'INVALID_REQUESTED_SCOPES');
     const generation = ++this.generation;
     const code_verifier = randomBytes(32).toString('base64url');
     const code_challenge = createHash('sha256').update(code_verifier).digest('base64url');
     const client_nonce = randomBytes(24).toString('base64url');
     const controller = new AbortController(); this.startController = controller;
     try {
-      const result = await this.api.keyRequest(PATHS.start, { device_name, code_challenge, client_nonce }, controller.signal);
+      const result = await this.api.keyRequest(PATHS.start, { device_name, code_challenge, client_nonce, ...(scopes !== undefined ? { scopes } : {}) }, controller.signal);
       if (generation !== this.generation) throw new PluginError('CANCELLED', 499);
       ensure(text(result.device_code, 2048) && text(result.user_code, 80), 'INVALID_DEVICE_RESPONSE');
       ensure(Number.isInteger(result.expires_in) && result.expires_in > 0 && result.expires_in <= 3600, 'INVALID_DEVICE_EXPIRY');
@@ -34,7 +37,8 @@ export class DeviceFlow {
       const verification_uri = safeSiteLink(result.verification_uri, null);
       ensure(verification_uri, 'INVALID_VERIFICATION_URI');
       this.pending = { device_code: result.device_code, code_verifier, user_code: result.user_code, verification_uri,
-        expires_at: this.clock() + result.expires_in * 1000, interval: result.interval, status: 'pending', next: this.clock() + result.interval * 1000 };
+        expires_at: this.clock() + result.expires_in * 1000, interval: result.interval, status: 'pending', next: this.clock() + result.interval * 1000,
+        ...(scopes !== undefined ? { requested_scopes: [...scopes] } : {}) };
       this.failure = null; this.schedule(); return this.view();
     } catch (error) {
       if (generation === this.generation) this.failure = error instanceof PluginError ? error.code : 'DEVICE_START_FAILED';

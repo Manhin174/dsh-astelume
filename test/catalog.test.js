@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { effectiveCatalog, routeAllowed } from '../src/catalog.js';
+import { effectiveCatalog, inferInputModalities, preferredProtocol, routeAllowed } from '../src/catalog.js';
 
 const row = (model, group, ratio = 1) => ({ id: `${model}::${group}::openai`, model, group, protocol: 'openai', ratio, reasoning: [] });
 
@@ -40,4 +40,21 @@ test('per-model ratio overrides global ceiling and zero uses first-group anchor'
   assert.deepEqual(effectiveCatalog([row('m', 'safe', 0), row('m', 'cheap', 0.5), row('n', 'safe', 1.5)], document).map(x => `${x.model}:${x.group}`), ['m:safe', 'n:safe']);
   assert.equal(routeAllowed(row('m', 'cheap', 0.5), document, [row('m', 'safe', 0)]), false);
   assert.equal(routeAllowed(row('m', 'cheap', 0.5), document), true, 'an absent anchor is not guessed; server catalog already enforces it');
+});
+
+test('inferInputModalities honors server declarations and falls back to mainstream vision families', () => {
+  assert.deepEqual(inferInputModalities('unknown-model', ['image']), ['text', 'image']);
+  assert.deepEqual(inferInputModalities('claude-sonnet-4-5', ['text']), ['text']);
+  assert.deepEqual(inferInputModalities('claude-sonnet-4-5', undefined, false), ['text']);
+  assert.deepEqual(inferInputModalities('anthropic/claude-3-7-sonnet'), ['text', 'image']);
+  assert.deepEqual(inferInputModalities('gpt-4o'), ['text', 'image']);
+  assert.deepEqual(inferInputModalities('gemini-2.5-pro'), ['text', 'image']);
+  assert.deepEqual(inferInputModalities('deepseek-chat'), ['text']);
+});
+
+test('preferredProtocol selects natural native protocol for each model family', () => {
+  assert.equal(preferredProtocol('claude-sonnet-4-5', ['openai', 'anthropic']), 'anthropic');
+  assert.equal(preferredProtocol('gemini-2.5-flash', ['openai', 'gemini']), 'gemini');
+  assert.equal(preferredProtocol('gpt-5', ['openai', 'openai-response']), 'openai-response');
+  assert.equal(preferredProtocol('deepseek-r1', ['openai', 'anthropic']), 'openai');
 });

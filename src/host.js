@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
-import { BASE_URL, PREFIX, PluginError, object, safeSiteLink } from './contract.js';
+import { randomBytes } from 'node:crypto';
+import { BASE_URL, PREFIX, PluginError, object, preferences, safeSiteLink } from './contract.js';
 
 export function openSite(address) {
   if (safeSiteLink(address, null) !== address) throw new PluginError('INVALID_SITE_LINK');
@@ -11,14 +12,18 @@ export function openSite(address) {
     child.once('spawn', () => { child.unref(); resolve({ opened: true }); });
   });
 }
-export function actions({ api, vault, device, state, onConnection, lifetime }) {
-  const status = async () => ({ connected: await vault.configured(), pending: device.view(), failure: device.failure, ...state.view() });
+export function actions({ api, vault, device, state, images, onConnection, lifetime }) {
+  const status = async () => ({ connected: await vault.configured(), pending: device.view(), failure: device.failure,
+    ...state.view(), image_attempts: await vault.imageAttempts() });
+  let imageReview = null;
+  let reviewGeneration = 0;
+  const invalidateReview = () => { imageReview = null; return ++reviewGeneration; };
   return {
     status,
-    refresh: async () => { await state.refresh(lifetime); return status(); },
-    start: async () => {
+    refresh: async (_body, signal) => { await state.refresh(signal ?? lifetime); return status(); },
+    start: async body => {
       if (await vault.configured()) throw new PluginError('ALREADY_CONNECTED', 409);
-      await device.start(); return status();
+      await device.start('DSH Astelume', body?.scopes); return status();
     },
     cancel: async () => { device.cancel(); return status(); },
     open: async () => {
@@ -29,13 +34,65 @@ export function actions({ api, vault, device, state, onConnection, lifetime }) {
     invitations: async () => openSite(state.account?.invite_url ?? `${BASE_URL}/wallet`),
     site: async () => openSite(BASE_URL),
     forget: async () => {
-      device.cancel();
+      invalidateReview(); device.cancel();
       const revoke = await vault.forget(api);
       state.clear(); await onConnection();
       return { ...(await status()), ...revoke };
     },
-    config: async body => state.saveConfig(body.version, body.config, lifetime),
+    // Recovery confirmation stays user-only; it never calls the site API.
+    localResetPrepare: async () => { invalidateReview(); return vault.prepareLocalReset(); },
+    localResetCancel: async body => vault.cancelLocalReset(body),
+    localResetConfirm: async body => {
+      const reset = await vault.localReset(body, () => device.cancel());
+      state.clear(); await onConnection();
+      return { ...(await status()), ...reset };
+    },
+    config: async (body, signal) => {
+      if (!object(body?.config)) throw new PluginError('INVALID_CONFIG');
+      const effectiveSignal = signal ?? lifetime;
+      const review = body.confirmation && imageReview?.confirmation === body.confirmation ? imageReview : null;
+      const generation = review ? invalidateReview() : reviewGeneration;
+      await state.refresh(effectiveSignal);
+      state.requirePreferences();
+      const expectedGrant = state.preferenceGrant;
+      if (body.connection !== undefined && body.connection !== state.preferenceConnection) throw new PluginError('CONNECTION_CHANGED', 409);
+      if (body.confirmation !== undefined || (body.config.image_generation === true && !state.config.config.image_generation)) {
+        if (!review || reviewGeneration !== generation) throw new PluginError('IMAGE_ENABLE_CONFIRMATION_REQUIRED', 409);
+        const requested = preferences(body.config);
+        if (!requested.image_generation) throw new PluginError('IMAGE_ENABLE_CONFIRMATION_REQUIRED', 409);
+        state.verifyImageEnable(review, body.version, requested);
+      }
+      return state.saveConfig(body.version, body.config, effectiveSignal, expectedGrant, review);
+    },
+    toolConfig: async (body, signal) => {
+      if (!object(body?.config)) throw new PluginError('INVALID_CONFIG');
+      await state.refresh(signal ?? lifetime);
+      state.requirePreferences();
+      if (body.config.image_generation === true && state.config?.config.image_generation !== true) throw new PluginError('USER_IMAGE_ENABLE_REQUIRED', 403);
+      return state.saveConfig(body.version, body.config, signal ?? lifetime);
+    },
+    imageEnablePrepare: async body => {
+      const generation = invalidateReview();
+      await state.refresh(lifetime);
+      const snapshot = state.imageEnableSnapshot();
+      await state.preferenceCredential(snapshot.identity);
+      if (generation !== reviewGeneration) throw new PluginError('IMAGE_ENABLE_CONFIRMATION_REQUIRED', 409);
+      if (body?.connection !== snapshot.connection) throw new PluginError('CONNECTION_CHANGED', 409);
+      if (body.version !== snapshot.version) throw new PluginError('VERSION_CONFLICT', 409);
+      const draft = preferences(body.config);
+      if (draft.image_generation) throw new PluginError('IMAGE_ENABLE_PREFERENCES_UNSAVED', 409);
+      const review = { ...snapshot, confirmation: randomBytes(24).toString('base64url'), expires_at: Math.min(Date.now() + 5 * 60 * 1000, snapshot.grantExpiry) };
+      state.verifyImageEnable(review, body.version, draft);
+      imageReview = review;
+      return { confirmation: review.confirmation, expires_at: review.expires_at, version: review.version, connection: review.connection };
+    },
+    imageEnableCancel: async () => { invalidateReview(); return { cancelled: true }; },
     routingProposal: async body => state.routingProposal(body),
+    routing: async (body, signal) => state.saveRouting(body, signal ?? lifetime),
+    imageCatalog: async (_body, signal) => images.catalog(signal ?? lifetime),
+    imageSubmit: async (body, signal) => images.submit(body, signal ?? lifetime),
+    imageGet: async (body, signal) => images.get(body, signal ?? lifetime),
+    imageAttempt: async (body, signal) => images.attempt(body, signal ?? lifetime),
   };
 }
 export function sendJson(res, status, value) {
@@ -56,7 +113,9 @@ export function registerRoutes(ctx, operations) {
   const server = ctx.get('webServer'); const connection = ctx.get('connection');
   const routes = { status: ['GET', 'status'], refresh: ['POST', 'refresh'], start: ['POST', 'start'], cancel: ['POST', 'cancel'],
     open: ['POST', 'open'], recharge: ['POST', 'recharge'], invitations: ['POST', 'invitations'], site: ['POST', 'site'], forget: ['POST', 'forget'],
-    config: ['PUT', 'config'], 'routing-proposal': ['POST', 'routingProposal'] };
+    'local-reset/prepare': ['POST', 'localResetPrepare'], 'local-reset/cancel': ['POST', 'localResetCancel'],
+    'local-reset/confirm': ['POST', 'localResetConfirm'], config: ['PUT', 'config'], 'routing-proposal': ['POST', 'routingProposal'], routing: ['PUT', 'routing'],
+    'image-enable/prepare': ['POST', 'imageEnablePrepare'], 'image-enable/cancel': ['POST', 'imageEnableCancel'] };
   for (const [path, [method, action]] of Object.entries(routes)) ctx.effect(() => server.register({
     kind: 'exact', path: `${PREFIX}/${path}`,
     handler: async (req, res) => {
