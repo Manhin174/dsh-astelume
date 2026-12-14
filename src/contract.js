@@ -3,7 +3,10 @@ export const PROVIDER = 'astelume';
 export const OWNER = 'dsh-astelume';
 export const PREFIX = '/astelume-plugin';
 export const SCOPES = Object.freeze(['inference', 'account:read', 'catalog:read', 'media', 'routing:write']);
+export const ENV_API_KEY = 'ASTELUME_API_KEY';
+export const DEFAULT_SCOPES = SCOPES;
 export const PATHS = Object.freeze({
+  usage: '/api/astelume/dsh/usage',
   start: '/api/astelume/dsh/device/start', poll: '/api/astelume/dsh/device/poll',
   account: '/api/astelume/dsh/account', config: '/api/astelume/dsh/config',
   routing: '/api/astelume/dsh/routing', catalog: '/api/astelume/dsh/catalog',
@@ -22,11 +25,18 @@ export function unwrap(value) {
   if (value.success === false) throw new PluginError('UPSTREAM_REJECTED', 502);
   return value.success === true && value.data !== undefined ? value.data : value;
 }
-export function safeSiteLink(value, fallback = BASE_URL) {
+export function normalizeBaseUrl(raw) {
+  ensure(text(raw, 512) && /^https?:\/\/[^/?#@\\\s]+\/?$/i.test(raw), 'INVALID_ENDPOINT');
+  let url;
+  try { url = new URL(raw); } catch { throw new PluginError('INVALID_ENDPOINT'); }
+  ensure(url.protocol === 'https:' || ['127.0.0.1', 'localhost'].includes(url.hostname), 'INVALID_ENDPOINT');
+  return url.origin;
+}
+export function safeSiteLink(value, fallback = BASE_URL, base = BASE_URL) {
   if (typeof value !== 'string' || value.length === 0) return fallback;
   try {
-    const u = new URL(value, BASE_URL);
-    if (u.origin !== BASE_URL || u.username || u.password || u.hash) return fallback;
+    const u = new URL(value, base);
+    if (u.origin !== base || u.username || u.password || u.hash) return fallback;
     if ([...u.searchParams.keys()].some(k => /key|token|secret|verifier|device_code/i.test(k))) return fallback;
     return u.href;
   } catch { return fallback; }
@@ -147,7 +157,7 @@ export function deviceStatus(value) {
   if (data.expires_at > 0 && data.expires_at * 1000 <= Date.now()) throw new PluginError('DEVICE_EXPIRED', 401);
   return { device_id: data.device_id, scopes: [...data.scopes], expires_at: data.expires_at, requires_reauthorization: data.requires_reauthorization };
 }
-export function publicAccount(value) {
+export function publicAccount(value, base = BASE_URL) {
   const a = unwrap(value);
   const quota = x => object(x) && Number.isSafeInteger(x.amount) && x.amount >= 0 && x.currency === 'SITE_QUOTA'
     ? { amount: x.amount, currency: 'SITE_QUOTA' } : null;
@@ -163,8 +173,8 @@ export function publicAccount(value) {
       spent: quota(a.usage.spent), tokens: Number.isSafeInteger(a.usage.tokens) && a.usage.tokens >= 0 ? a.usage.tokens : null,
       period: text(a.usage.period, 80) ? a.usage.period : null,
     } : null,
-    recharge_url: safeSiteLink(a.recharge_url, `${BASE_URL}/wallet`),
-    invite_url: safeSiteLink(a.invite_url, `${BASE_URL}/wallet`),
+    recharge_url: safeSiteLink(a.recharge_url, `${base}/wallet`, base),
+    invite_url: safeSiteLink(a.invite_url, `${base}/wallet`, base),
     discount: { available: false, rate: null, conditions: null },
     reward,
   };

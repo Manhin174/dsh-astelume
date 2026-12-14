@@ -7,7 +7,49 @@ window.__ModuleLoader__.load({
     const dictionaries = {
       en: {
         title: 'Astelume',
-        summary: 'Device authorization, account, routing, vision and image tools',
+        summary: 'Connect Astelume, review usage and choose models',
+        connectNote: 'A browser window will open. Review the requested permissions and confirm your code there.',
+        useKey: 'Use an API key instead',
+        keyLabel: 'API Key',
+        saveKey: 'Connect with API Key',
+        keyLimits: 'Ordinary keys support chat and model selection only. Connect a device for account, usage, image tools and routing.',
+        envNote: 'Alternatively, set ASTELUME_API_KEY in the DSH Host environment for the default endpoint. Do not paste it into chat.',
+        envDisconnect: 'To disconnect, unset ASTELUME_API_KEY in the Host environment. This page cannot remove it.',
+        mode_device: 'Device authorization',
+        mode_api_key: 'Saved API Key',
+        mode_env: 'Environment variable',
+        removeKey: 'Remove saved API Key',
+        removeKeyNote: 'Disconnect and remove the saved key from this Host? The key itself will remain valid on the server.',
+        browserFallback: 'The browser did not open. Copy the link or open it again.',
+        copyLink: 'Copy link',
+        usage: 'Usage',
+        day: 'Day',
+        week: 'Week',
+        month: 'Month',
+        input: 'Input',
+        output: 'Output',
+        requests: 'Requests',
+        modelShare: 'Share of spending by model',
+        noUsage: 'No model usage in this period.',
+        usageUnavailable: 'Usage is unavailable for this period.',
+        showAll: 'Show all',
+        preferencesUnavailable: 'Preferences are read-only. Refresh to check the current catalog.',
+        selectImage: 'Choose a model and group before turning on image generation.',
+        enableModelFirst: 'Allow an image model in the list above first.',
+        priceUnknown: 'Price unknown',
+        advanced: 'Advanced settings',
+        endpoint: 'Service URL',
+        endpointNote: 'Use a trusted HTTPS origin only, without a path or query. Credentials will be sent to this service.',
+        endpointLocked: 'Disconnect or cancel authorization before changing the service URL.',
+        saveEndpoint: 'Save URL',
+        saveEndpointFirst: 'Save or revert the URL in Advanced settings before connecting.',
+        compact: 'The picker groups routes by model.',
+        applyProposal: 'Apply proposal',
+        error_CLIPBOARD_UNAVAILABLE: 'Clipboard access failed. Select the code or link and copy it manually.',
+        error_INVALID_ENDPOINT: 'Enter a trusted service origin without credentials, path, or query.',
+        error_DISCONNECT_BEFORE_ENDPOINT_CHANGE: 'Disconnect before changing the service URL.',
+        error_INVALID_API_KEY: 'Check your ordinary API Key. Do not enter a device credential.',
+        error_BROWSER_OPEN_FAILED: 'Browser launch failed. Open the site manually.',
         loading: 'Loading…',
         connected: 'Connected',
         disconnected: 'Not connected',
@@ -16,14 +58,15 @@ window.__ModuleLoader__.load({
         refresh: 'Refresh from server',
         localStatus: 'Refresh local status',
         site: 'Open Astelume',
-        connect: 'Connect with device authorization',
-        authorize: 'Open authorization page',
+        connect: 'Connect Astelume',
+        authorize: 'Reopen authorization page',
         cancel: 'Cancel authorization',
         copyCode: 'Copy code',
         copied: 'Copied',
-        pending: 'Compare this code with the Astelume page before approving:',
+        pending: 'Confirm this code on the Astelume page to mint a dedicated DSH plugin key:',
         expires: 'Expires',
-        pendingNote: 'Only the user code is shown. Device codes, PKCE verifier, nonce and API credential stay on the Host.',
+        pendingNote: 'You can switch windows. This page checks authorization until it is completed or expires.',
+        pollRetrying: 'Transient network interruption detected; retrying automatically',
         scopes: 'Device scopes',
         scopeInference: 'Text & vision inference',
         scopeAccount: 'Account and balance',
@@ -33,10 +76,10 @@ window.__ModuleLoader__.load({
         requestedScopes: 'Requested scopes (review on the Astelume page)',
         grantedScopes: 'Granted scopes',
         expiresAt: 'Device expiry',
-        revoke: 'Revoke this device',
+        revoke: 'Disconnect',
         revokeConfirm: 'Confirm server revocation',
         revokeNote: 'The server is revoked first. A failed or unknown response keeps the local credential; verify the device in the Astelume website before trying again.',
-        cancelConfirm: 'Keep device',
+        cancelConfirm: 'Stay connected',
         localDisconnect: 'Disconnect locally to rebind…',
         localResetConfirm: 'Confirm local-only disconnect',
         localResetKeep: 'Keep local connection',
@@ -44,17 +87,17 @@ window.__ModuleLoader__.load({
         localResetAck: 'I understand that server revocation is unknown and I must check the old device on the Astelume website.',
         localResetDone: 'Disconnected locally only. Server revocation is UNKNOWN. Check or revoke the old device on the Astelume website, then start a new device authorization to reconnect.',
         account: 'Account',
-        balance: 'Balance (native quota)',
-        spent: 'Device usage',
+        balance: 'Balance',
+        spent: 'Spent',
         tokens: 'Tokens',
         period: 'Period',
         unknown: 'Unavailable',
         recharge: 'Open recharge page',
         invitations: 'Open invitation plan',
         reward: '5% referral site-credit is not a 5% price discount. Device authorization does not establish reward eligibility.',
-        models: 'Models and preferences',
-        all: 'All authenticated catalog models',
-        whitelist: 'Choose an explicit model whitelist',
+        models: 'Model visibility',
+        all: 'All models',
+        whitelist: 'Changes save immediately. Show all includes future models; Select all includes only the current catalog.',
         none: 'No models enabled',
         modelFilter: 'Filter models',
         selectAll: 'Select all',
@@ -67,7 +110,7 @@ window.__ModuleLoader__.load({
         save: 'Save preferences',
         reset: 'Discard draft',
         saved: 'Preferences saved',
-        draft: 'Unsaved draft',
+        draft: 'The change was not confirmed. Review your unsaved selection before saving again.',
         version: 'Version',
         selectionNote: 'Saving preferences does not switch the active DSH session or grant permissions. Choose Astelume in DSH’s model selector to use a listed route.',
         catalogNote: 'Authenticated catalog only. Endpoint declarations do not prove paid supplier interoperability. Every stream explicitly narrows X-Astelume-Group.',
@@ -95,11 +138,11 @@ window.__ModuleLoader__.load({
         validateProposal: 'Validate owner proposal',
         proposalReady: 'Proposal validated, not applied. Use the owner endpoint on the Astelume website.',
         media: 'Image generation and edits',
-        mediaNote: 'Image tools remain gated by explicit media scope, the user-only spending preference and the current native capability. Text-model image inputs remain gated by model modality.',
+        mediaNote: 'Image tools remain gated by media permission and the selected model and group.',
         imageEnabled: 'Image spending enabled',
         imageDisabled: 'Image spending disabled',
         enableImages: 'Enable image generation',
-        enableImagesNote: 'This is a user-only spending preference. The server scope and current native catalog must also authorize it; the agent cannot enable it.',
+        enableImagesNote: 'Generating or editing images costs credits. Only turn this on if you agree to pay for image requests.',
         enableImagesConfirm: 'Confirm image capability and spending preference',
         cancelEnableImages: 'Keep image generation disabled',
         imageCatalog: 'Authorized image capabilities',
@@ -143,7 +186,7 @@ window.__ModuleLoader__.load({
         pickerSelectModel: 'Select model',
         pickerGroupRatio: 'ratio',
         pickerNoEffort: 'Default',
-        error_VERSION_CONFLICT: 'Preferences changed elsewhere. Refresh, preserve your draft, then review before saving.',
+        error_VERSION_CONFLICT: 'Preferences changed elsewhere. Check the current selection before saving again.',
         error_NETWORK_UNAVAILABLE: 'Network outcome is unknown. No write was automatically retried.',
         error_REVOKE_NOT_CONFIRMED: 'Revocation was not confirmed. The local credential is retained.',
         error_AUTH_REQUIRED: 'The device grant was rejected. Check the device on the Astelume website.',
@@ -170,7 +213,49 @@ window.__ModuleLoader__.load({
       },
       zh: {
         title: 'Astelume 星光',
-        summary: '设备授权、账户、路由、视觉输入与图片工具',
+        summary: '连接 Astelume、查看消耗和选择模型',
+        connectNote: '将自动打开浏览器，请在授权页核对权限和授权码。',
+        useKey: '改用 API Key 连接',
+        keyLabel: 'API Key',
+        saveKey: '使用 API Key 连接',
+        keyLimits: '普通密钥仅支持对话和模型选择。账户、用量、生图和路由设置需要设备授权。',
+        envNote: '也可在 DSH Host 环境中设置 ASTELUME_API_KEY，仅用于默认端点。请勿将密钥发送到对话中。',
+        envDisconnect: '请在 Host 环境中移除 ASTELUME_API_KEY 以断开连接，无法在此页面移除。',
+        mode_device: '设备授权',
+        mode_api_key: '已保存的 API Key',
+        mode_env: '环境变量',
+        removeKey: '移除本地 API Key',
+        removeKeyNote: '断开连接并移除此 Host 保存的密钥？服务端密钥仍然有效。',
+        browserFallback: '浏览器未能自动打开，请复制链接或重新打开授权页。',
+        copyLink: '复制链接',
+        usage: '消耗概览',
+        day: '日',
+        week: '周',
+        month: '月',
+        input: '输入',
+        output: '输出',
+        requests: '请求次数',
+        modelShare: '各模型消耗金额占比',
+        noUsage: '此时段暂无模型消耗。',
+        usageUnavailable: '此时段的用量暂不可用。',
+        showAll: '全部显示',
+        preferencesUnavailable: '偏好暂时只读，请刷新并检查当前目录。',
+        selectImage: '请先选择模型和分组，再开启生图。',
+        enableModelFirst: '请先在上方列表中允许至少一个图片模型。',
+        priceUnknown: '价格未知',
+        advanced: '高级设置',
+        endpoint: '服务端点',
+        endpointNote: '凭据会发送至此地址。仅填写可信的 HTTPS 站点，不含路径和查询参数。',
+        endpointLocked: '请先断开连接或取消授权，再更换服务端点。',
+        saveEndpoint: '保存端点',
+        saveEndpointFirst: '请先到高级设置保存或还原端点，再连接。',
+        compact: '模型选择器按模型合并路由。',
+        applyProposal: '应用路由建议',
+        error_CLIPBOARD_UNAVAILABLE: '无法访问剪贴板，请选中授权码或链接手动复制。',
+        error_INVALID_ENDPOINT: '请填写可信的站点地址，不含凭据、路径或查询参数。',
+        error_DISCONNECT_BEFORE_ENDPOINT_CHANGE: '请先断开连接，再更换服务端点。',
+        error_INVALID_API_KEY: '请检查普通 API Key，不要填写设备凭据。',
+        error_BROWSER_OPEN_FAILED: '无法打开浏览器，请手动访问网站。',
         loading: '加载中…',
         connected: '已连接',
         disconnected: '未连接',
@@ -179,14 +264,15 @@ window.__ModuleLoader__.load({
         refresh: '从服务端刷新',
         localStatus: '刷新本地状态',
         site: '打开 Astelume',
-        connect: '使用设备授权连接',
-        authorize: '打开授权页面',
+        connect: '连接 Astelume',
+        authorize: '重新打开授权页',
         cancel: '取消授权',
         copyCode: '复制授权码',
         copied: '已复制',
-        pending: '批准前请核对 Astelume 页面上的代码：',
+        pending: '请在 Astelume 页面核对此授权码并创建 DSH 插件专属 Key：',
         expires: '过期时间',
-        pendingNote: '仅显示用户代码。设备代码、PKCE 校验值、随机数与 API 凭据仅保留在 Host。',
+        pendingNote: '可切换窗口。插件会自动检查授权状态，直至授权完成或过期。',
+        pollRetrying: '检测到短暂网络波动，正在后台自动重试',
         scopes: '设备权限范围',
         scopeInference: '文本与视觉推理',
         scopeAccount: '账户与余额',
@@ -196,10 +282,10 @@ window.__ModuleLoader__.load({
         requestedScopes: '请求的权限范围（请在 Astelume 页面核对）',
         grantedScopes: '已授予权限范围',
         expiresAt: '设备过期时间',
-        revoke: '撤销此设备',
+        revoke: '断开连接',
         revokeConfirm: '确认服务端撤销',
         revokeNote: '先撤销服务端设备。失败或结果未知时保留本地凭据；再次操作前请在 Astelume 网站核对设备状态。',
-        cancelConfirm: '保留设备',
+        cancelConfirm: '保持连接',
         localDisconnect: '仅断开本地连接以重新绑定…',
         localResetConfirm: '确认仅断开本地连接',
         localResetKeep: '保留本地连接',
@@ -207,17 +293,17 @@ window.__ModuleLoader__.load({
         localResetAck: '我理解服务端撤销状态未知，必须在 Astelume 网站核对旧设备。',
         localResetDone: '仅本地连接已断开，服务端撤销状态仍未知。请在 Astelume 网站核对或撤销旧设备，再发起新的设备授权以重新连接。',
         account: '账户',
-        balance: '余额（原生额度）',
-        spent: '设备用量',
+        balance: '余额',
+        spent: '消耗金额',
         tokens: 'Token 数',
         period: '统计周期',
         unknown: '不可用',
         recharge: '打开充值页面',
         invitations: '打开邀请计划',
         reward: '5% 邀请站内奖励不等于价格优惠 5%。设备授权不证明奖励资格。',
-        models: '模型与偏好',
-        all: '所有已授权目录模型',
-        whitelist: '选择明确的模型白名单',
+        models: '显示模型',
+        all: '全部模型',
+        whitelist: '勾选即保存。「全部显示」包含后续新增模型，「全选」仅选择当前目录中的全部模型。',
         none: '未启用任何模型',
         modelFilter: '筛选模型',
         selectAll: '全选',
@@ -230,7 +316,7 @@ window.__ModuleLoader__.load({
         save: '保存偏好',
         reset: '放弃草稿',
         saved: '偏好已保存',
-        draft: '有未保存草稿',
+        draft: '更改未获确认，已保留本次选择。请核对后再保存或放弃。',
         version: '版本',
         selectionNote: '保存偏好不会切换当前 DSH 会话或授予权限。请在 DSH 模型选择器选择 Astelume 的已列出路由。',
         catalogNote: '仅使用认证目录。端点声明不代表付费供应商互通已验证。每次流式请求均明确限定 X-Astelume-Group。',
@@ -258,11 +344,11 @@ window.__ModuleLoader__.load({
         validateProposal: '校验所有者建议',
         proposalReady: '建议已校验但未应用。请在 Astelume 网站使用所有者端点。',
         media: '图片生成与编辑',
-        mediaNote: '图片工具同时受明确的 media 权限、仅限用户的计费偏好和当前原生能力约束。对话看图能力由模型模态声明控制；图片/文件工具按需保持受控。',
+        mediaNote: '仅可使用已获 media 权限且在下方选中的模型与分组。',
         imageEnabled: '图片计费偏好已启用',
         imageDisabled: '图片计费偏好已关闭',
         enableImages: '启用图片生成',
-        enableImagesNote: '这是仅限用户的计费偏好。服务端权限范围和当前原生目录仍必须授权；Agent 不能启用它。',
+        enableImagesNote: '生图与编辑图片会按请求计费。仅在同意承担费用时手动开启。',
         enableImagesConfirm: '确认图片能力与计费偏好',
         cancelEnableImages: '保持图片生成关闭',
         imageCatalog: '已授权图片能力',
@@ -306,7 +392,7 @@ window.__ModuleLoader__.load({
         pickerSelectModel: '选择模型',
         pickerGroupRatio: '倍率',
         pickerNoEffort: '默认',
-        error_VERSION_CONFLICT: '偏好已被其他页面修改。请刷新、保留草稿并核对后再保存。',
+        error_VERSION_CONFLICT: '偏好已被其他页面修改。请核对当前选择后再保存。',
         error_NETWORK_UNAVAILABLE: '网络结果未知。没有自动重试写入。',
         error_REVOKE_NOT_CONFIRMED: '服务端未确认撤销。本地凭据已保留。',
         error_AUTH_REQUIRED: '设备授权被拒绝。请在 Astelume 网站核对设备。',
@@ -335,7 +421,29 @@ window.__ModuleLoader__.load({
     // --- src/client/styles.js ---
     const css = `
     .dsh-astelume{color:var(--dsw-alias-label-primary);font:inherit;line-height:1.55;display:grid;gap:14px;min-width:0}
-    .dsh-astelume *{box-sizing:border-box}
+    .dsh-astelume *{box-sizing:border-box;min-width:0}
+    .dsh-astelume{overflow-wrap:anywhere}
+    .dsh-astelume .ast-stack{display:grid;gap:10px}
+    .dsh-astelume .ast-divider{border-top:1px solid var(--dsw-alias-border-l2);padding-top:12px}
+    .dsh-astelume summary{cursor:pointer;font-size:13px;font-weight:600}
+    .dsh-astelume details>.ast-stack{margin-top:10px}
+    .dsh-astelume .ast-main{font-weight:600;border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}
+    .dsh-astelume .ast-choices{display:flex;flex-wrap:wrap;gap:4px}
+    .dsh-astelume .ast-choices button{padding:3px 10px;font-size:13px}
+    .dsh-astelume button[aria-pressed=true]{color:var(--dsw-alias-brand-primary);border-color:currentColor;background:var(--dsw-alias-bg-layer-2)}
+    .dsh-astelume .ast-stretch{flex:1 1 160px}
+    .dsh-astelume .ast-stat-val,.dsh-astelume .ast-share{font-variant-numeric:tabular-nums}
+    .dsh-astelume .ast-share{display:grid;grid-template-columns:minmax(0,1fr) minmax(48px,24%) auto;align-items:center;gap:10px;font-size:13px}
+    .dsh-astelume progress{width:100%;accent-color:var(--dsw-alias-brand-primary)}
+    .dsh-astelume input[type=checkbox]{flex:none;accent-color:var(--dsw-alias-brand-primary);margin:0;cursor:pointer}
+    .dsh-astelume input[role=switch]{appearance:none;position:relative;width:36px;height:21px;padding:0;border:1px solid currentColor;border-radius:12px}
+    .dsh-astelume input[role=switch]::before{content:'';display:block;position:absolute;top:3px;left:3px;border-radius:50%;width:13px;height:13px;background:currentColor}
+    .dsh-astelume input[role=switch]:checked{background:var(--dsw-alias-brand-primary,currentColor);border-color:transparent}
+    .dsh-astelume input[role=switch]:checked::before{left:18px;background:var(--dsw-alias-bg-layer-1,white)}
+    .dsh-astelume .ast-list label{flex-wrap:nowrap;padding:5px 4px;border-radius:6px;cursor:pointer}
+    .dsh-astelume .ast-list label:hover{background:var(--dsw-alias-bg-layer-2)}
+    .dsh-astelume .ast-url{user-select:all;font-size:12px;overflow-wrap:anywhere}
+    .dsh-astelume .ast-table{overflow:auto;max-height:300px}
     .dsh-astelume h3,.dsh-astelume h4,.dsh-astelume p{margin:0}
     .dsh-astelume h3{font-size:15px;font-weight:600}
     .dsh-astelume h4{font-size:13px;font-weight:600}
@@ -347,14 +455,14 @@ window.__ModuleLoader__.load({
     .dsh-astelume .ast-badge{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:500;border:.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2)}
     .dsh-astelume .ast-badge-ok{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}
     .dsh-astelume .ast-badge-warn{border-color:currentColor}
-    .dsh-astelume .ast-stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+    .dsh-astelume .ast-stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,128px),1fr));gap:10px}
     .dsh-astelume .ast-stat{padding:10px 12px;border:.5px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-2);display:grid;gap:2px}
     .dsh-astelume .ast-stat-lbl{font-size:12px;opacity:.72}
     .dsh-astelume .ast-stat-val{font-size:16px;font-weight:600;overflow-wrap:anywhere}
     .dsh-astelume .ast-stat-sub{font-size:11px;opacity:.72;overflow-wrap:anywhere}
     .dsh-astelume .ast-code-box{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border:.5px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2)}
     .dsh-astelume .ast-code{font-size:22px;letter-spacing:.1em;font-weight:600}
-    .dsh-astelume button,.dsh-astelume select,.dsh-astelume input[type=search],.dsh-astelume input:not([type]),.dsh-astelume input[type=number],.dsh-astelume textarea{font:inherit;color:inherit;background:var(--dsw-alias-bg-layer-1);border:.5px solid var(--dsw-alias-border-l1);border-radius:8px;padding:7px 10px;max-width:100%}
+    .dsh-astelume button,.dsh-astelume select,.dsh-astelume input[type=search],.dsh-astelume input[type=password],.dsh-astelume input[type=url],.dsh-astelume input:not([type]),.dsh-astelume input[type=number],.dsh-astelume textarea{font:inherit;color:inherit;background:var(--dsw-alias-bg-layer-1);border:.5px solid var(--dsw-alias-border-l1);border-radius:8px;padding:7px 10px;max-width:100%}
     .dsh-astelume button{cursor:pointer}
     .dsh-astelume button:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2)}
     .dsh-astelume :disabled{opacity:.5;cursor:not-allowed}
@@ -400,8 +508,9 @@ window.__ModuleLoader__.load({
     const NS = 'dsh-astelume';
     const PREFIX = '/astelume-plugin';
 
-    async function request(path, method = 'GET', body, signal) {
-      const response = await fetch(`${PREFIX}/${path}`, {
+    async function request(action, method = 'GET', body, signal) {
+      // Keep the local path and its query intact. Never surface transport errors or echoed credentials.
+      const options = {
         method,
         signal,
         credentials: 'same-origin',
@@ -411,12 +520,18 @@ window.__ModuleLoader__.load({
           ? { accept: 'application/json' }
           : { accept: 'application/json', 'content-type': 'application/json', 'x-astelume-action': '1' },
         ...(method === 'GET' ? {} : { body: JSON.stringify(body ?? {}) }),
-      });
+      };
+      let response;
+      try { response = await fetch(`${PREFIX}/${action}`, options); }
+      catch { throw new Error('NETWORK_UNAVAILABLE'); }
       let value;
       try { value = await response.json(); }
       catch { throw new Error('INVALID_HOST_RESPONSE'); }
       if (!response.ok || value?.error) {
-        throw new Error(/^[A-Z][A-Z0-9_]{1,80}$/.test(value?.error) ? value.error : 'HOST_OPERATION_FAILED');
+        const code = value?.error;
+        const safe = typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,80}$/.test(code) &&
+          !(body?.api_key && code.includes(body.api_key));
+        throw new Error(safe ? code : 'HOST_OPERATION_FAILED');
       }
       return value;
     }
@@ -443,14 +558,23 @@ window.__ModuleLoader__.load({
       }
     }
     // --- src/client/settings-page.js ---
+    const safeCode = code => typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,80}$/.test(code) ? code : 'HOST_OPERATION_FAILED';
+    const selectedBy = (list, id) => list === null || list?.includes(id) === true;
+    const checkedList = (items, list, id, checked) => items.filter(item => item === id ? checked : selectedBy(list, item));
+
     function Page({ t, view }) {
       const h = React.createElement;
       const [state, setState] = React.useState(null);
       const [busy, setBusy] = React.useState(false);
       const [error, setError] = React.useState(null);
       const [notice, setNotice] = React.useState(null);
+      const [endpoint, setEndpoint] = React.useState('');
+      const [apiKey, setApiKey] = React.useState('');
       const [draft, setDraft] = React.useState(null);
       const [filter, setFilter] = React.useState('');
+      const [range, setRange] = React.useState('day');
+      const [usage, setUsage] = React.useState(null);
+      const [refreshIndex, setRefreshIndex] = React.useState(0);
       const [proposal, setProposal] = React.useState('');
       const [proposalResult, setProposalResult] = React.useState(null);
       const [routingMode, setRoutingMode] = React.useState('fixed');
@@ -461,345 +585,393 @@ window.__ModuleLoader__.load({
       const [confirmRevoke, setConfirmRevoke] = React.useState(false);
       const [localReset, setLocalReset] = React.useState(null);
       const [acknowledgeUnknown, setAcknowledgeUnknown] = React.useState(false);
-      const [imageEnableReview, setImageEnableReview] = React.useState(null);
-      const [requestedScopes, setRequestedScopes] = React.useState(['inference', 'account:read', 'catalog:read']);
-      const [copied, setCopied] = React.useState(false);
+      const [copied, setCopied] = React.useState(null);
       const lifetime = React.useRef(null);
       const activeAction = React.useRef(false);
       const lastStatus = React.useRef(null);
+      const pollEpoch = React.useRef(0);
+      const mode = state?.connected ? state.auth_mode : null;
+      const device = mode === 'device';
+      const connection = state?.preferences_write?.connection;
+      const pending = state?.pending;
+      const canReadUsage = device && !state.scope_status?.account && !state.errors?.grant &&
+        (!state.grant || state.grant.scopes?.includes('account:read'));
 
       const adopt = React.useCallback(value => {
         const previous = lastStatus.current;
         lastStatus.current = value;
-        const sameConnection = value.connected && previous?.connected &&
-          value.preferences_write?.connection === previous.preferences_write?.connection;
+        if (previous?.base_url !== value.base_url || value.connected || value.pending) {
+          setEndpoint(value.base_url ?? ''); setApiKey('');
+        }
+        if (!previous?.connected || !value.connected || value.auth_mode !== previous.auth_mode ||
+            value.preferences_write?.connection !== previous.preferences_write?.connection ||
+            value.grant?.device_id !== previous.grant?.device_id) {
+          setConfirmRevoke(false); setLocalReset(null); setAcknowledgeUnknown(false);
+          setDraft(null); setFilter(''); setUsage(null); setRange('day');
+          setProposal(''); setProposalResult(null); setRoutingMode('fixed'); setRoutingGroups('');
+          setRoutingCustom('{}'); setRoutingCeiling('1'); setRoutingRpm('30');
+        }
+        if (previous?.pending?.user_code !== value.pending?.user_code) setCopied(null);
+        if (previous?.pending && !value.pending) setNotice(null);
         setState(value);
-        setDraft(current => sameConnection && current && JSON.stringify(current) !== JSON.stringify(previous.config)
-          ? current : value.config ?? null);
-        if (!sameConnection || !value.image_tool?.can_enable || previous.config?.version !== value.config?.version) setImageEnableReview(null);
       }, []);
 
       React.useEffect(() => {
+        if (view === 'summary') return;
         const controller = new AbortController(); lifetime.current = controller;
-        request('status', 'GET', undefined, controller.signal).then(adopt).catch(e => { if (!controller.signal.aborted) setError(e.message); });
+        request('status', 'GET', undefined, controller.signal).then(next => {
+          if (!controller.signal.aborted) adopt(next);
+        }).catch(e => { if (!controller.signal.aborted) setError(safeCode(e.message)); });
         return () => { controller.abort(); lifetime.current = null; };
-      }, [adopt]);
+      }, [adopt, view]);
 
       React.useEffect(() => {
-        if (!state?.pending) return;
-        const controller = new AbortController(); let timer;
+        if (!pending || view === 'summary') return;
+        const controller = new AbortController(); let timer; let running = false;
         const tick = async () => {
+          if (running || controller.signal.aborted) return;
+          running = true;
+          const epoch = pollEpoch.current;
           try {
+            if (activeAction.current) return;
             const next = await request('status', 'GET', undefined, controller.signal);
-            if (!controller.signal.aborted) { adopt(next); if (next.pending) timer = setTimeout(tick, 2000); }
-          } catch (e) { if (!controller.signal.aborted) setError(e.message); }
+            if (!controller.signal.aborted && epoch === pollEpoch.current) adopt(next);
+          } catch (e) {
+            if (!controller.signal.aborted && epoch === pollEpoch.current) setError(safeCode(e.message));
+          } finally {
+            running = false;
+            if (!controller.signal.aborted && lastStatus.current?.pending) timer = setTimeout(tick, 2000);
+          }
+        };
+        const onResume = () => {
+          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+          clearTimeout(timer); tick();
         };
         timer = setTimeout(tick, 2000);
-        return () => { controller.abort(); clearTimeout(timer); };
-      }, [Boolean(state?.pending), adopt]);
+        if (typeof document !== 'undefined') document.addEventListener?.('visibilitychange', onResume);
+        if (typeof window !== 'undefined') window.addEventListener?.('focus', onResume);
+        return () => {
+          controller.abort(); clearTimeout(timer);
+          if (typeof document !== 'undefined') document.removeEventListener?.('visibilitychange', onResume);
+          if (typeof window !== 'undefined') window.removeEventListener?.('focus', onResume);
+        };
+      }, [pending?.user_code, adopt, view]);
+
+      React.useEffect(() => {
+        setUsage(null);
+        if (!canReadUsage || view === 'summary') return;
+        const controller = new AbortController();
+        request(`usage?range=${range}`, 'GET', undefined, controller.signal).then(result => {
+          if (!controller.signal.aborted) setUsage(result?.available === true && result.range === range && result.totals
+            ? result : { available: false, reason: result?.reason });
+        }).catch(e => {
+          if (!controller.signal.aborted) setUsage({ available: false, reason: e.message });
+        });
+        return () => controller.abort();
+      }, [canReadUsage, connection, state?.grant?.device_id, range, refreshIndex, view]);
+
+      React.useEffect(() => {
+        if (!copied) return;
+        const timer = setTimeout(() => setCopied(null), 1800);
+        return () => clearTimeout(timer);
+      }, [copied]);
 
       const run = async (action, body, method = 'POST') => {
-        if (activeAction.current || !lifetime.current) return;
+        const signal = lifetime.current?.signal;
+        // Do not let an old render submit a write after a refresh or a connection change.
+        if (activeAction.current || !signal || signal.aborted || state !== lastStatus.current) return;
+        ++pollEpoch.current;
         activeAction.current = true; setBusy(true); setError(null); setNotice(null);
+        if (action === 'api-key' || action === 'start' || action === 'endpoint') setApiKey('');
         try {
-          const result = await request(action, method, body, lifetime.current.signal);
-          if (lifetime.current && !lifetime.current.signal.aborted) {
-            if (action === 'config') {
-              setImageEnableReview(null); setNotice('saved');
-              adopt({ ...lastStatus.current, config: result });
-              setDraft(result);
-              adopt(await request('status', 'GET', undefined, lifetime.current.signal));
-            } else if (action === 'routing-proposal') {
-              setProposalResult(result); setNotice('proposalReady');
-            } else if (action === 'routing') {
-              setNotice('routingSaved');
-              adopt(await request('refresh', 'POST', {}, lifetime.current.signal));
-            } else if (action === 'local-reset/prepare') {
-              setLocalReset(result); setAcknowledgeUnknown(false); setConfirmRevoke(false);
-            } else if (action === 'local-reset/cancel') {
-              setLocalReset(null); setAcknowledgeUnknown(false);
-            } else if (action === 'image-enable/prepare') {
-              setImageEnableReview(result);
-            } else if (action === 'image-enable/cancel') {
-              setImageEnableReview(null);
-            } else if (['status', 'refresh', 'start', 'cancel', 'forget', 'local-reset/confirm'].includes(action)) {
-              adopt(result);
-              if (!result.connected) { setLocalReset(null); setAcknowledgeUnknown(false); }
-            }
-            if (action === 'forget' || action === 'local-reset/confirm') { setConfirmRevoke(false); setLocalReset(null); setAcknowledgeUnknown(false); }
-            if (action === 'local-reset/confirm') { setProposal(''); setProposalResult(null); setNotice('localResetDone'); }
+          const result = await request(action, method, body, signal);
+          if (signal.aborted) return;
+          if (action === 'routing-proposal') {
+            setProposalResult(result); setNotice('proposalReady');
+          } else if (action === 'routing') {
+            setNotice('routingSaved'); setProposalResult(null);
+            const next = await request('refresh', 'POST', {}, signal);
+            if (!signal.aborted) adopt(next);
+          } else if (action === 'local-reset/prepare') {
+            setLocalReset(result); setAcknowledgeUnknown(false); setConfirmRevoke(false);
+          } else if (action === 'local-reset/cancel') {
+            setLocalReset(null); setAcknowledgeUnknown(false);
+          } else if (action === 'open') {
+            setNotice(null);
+          } else if (!['site', 'recharge', 'invitations'].includes(action)) {
+            adopt(result);
+            if (action === 'start' && result.browser_opened === false) setNotice('browserFallback');
+            if (action === 'refresh') setRefreshIndex(index => index + 1);
+            if (action === 'local-reset/confirm') setNotice('localResetDone');
+            if (action === 'whitelist') setDraft(null);
+            if (['whitelist', 'image-settings', 'endpoint'].includes(action)) setNotice('saved');
           }
         } catch (e) {
-          if (lifetime.current && !lifetime.current.signal.aborted) {
-            setError(/^[A-Z][A-Z0-9_]{1,80}$/.test(e.message) ? e.message : 'HOST_OPERATION_FAILED');
-            if (action === 'local-reset/confirm') { setLocalReset(null); setAcknowledgeUnknown(false); }
-            if (action === 'image-enable/prepare' || action === 'config' && body?.confirmation) setImageEnableReview(null);
-            if (['config', 'image-enable/prepare'].includes(action)) {
-              const signal = lifetime.current.signal;
-              try { const next = await request('status', 'GET', undefined, signal); if (!signal.aborted) adopt(next); }
-              catch { /* Keep the original error and draft. */ }
-            }
+          if (signal.aborted) return;
+          setError(safeCode(e.message));
+          if (action === 'forget') setConfirmRevoke(false);
+          if (action === 'local-reset/confirm') { setLocalReset(null); setAcknowledgeUnknown(false); }
+          if (action === 'whitelist') setDraft({ models: body.enabled_models });
+          if (['whitelist', 'image-settings', 'api-key', 'endpoint'].includes(action)) {
+            // Reconcile an unknown write outcome once; never replay the request or the key.
+            try {
+              const next = await request('status', 'GET', undefined, signal);
+              if (!signal.aborted) adopt(next);
+            } catch { /* Keep the original error. */ }
           }
-        } finally { activeAction.current = false; if (lifetime.current) setBusy(false); }
+        } finally { activeAction.current = false; if (!signal.aborted) setBusy(false); }
       };
 
-      const button = (key, action, disabled = busy) => h('button', { type: 'button', disabled, onClick: action }, t(key));
+      const copy = async (kind, value) => {
+        try {
+          await globalThis.navigator.clipboard.writeText(value);
+          if (lastStatus.current?.pending?.user_code === pending.user_code) setCopied(kind);
+        } catch { setError('CLIPBOARD_UNAVAILABLE'); }
+      };
+      const button = (key, onClick, disabled = busy, props = {}) => h('button', { type: 'button', disabled, onClick, ...props }, t(key));
       const muted = key => h('p', { className: 'ast-muted' }, t(key));
-      const routes = state?.catalog ?? [];
-      const enabled = draft?.config.enabled_models;
-      const selection = draft?.config.selection;
-      const imageRows = state?.image_catalog ?? [];
-      const preferencesWritable = state?.preferences_write?.available === true && state.config != null;
-      const connection = state?.preferences_write?.connection;
-      const dirty = Boolean(draft && JSON.stringify(draft) !== JSON.stringify(state?.config));
-      const canEnableImages = preferencesWritable && !dirty && Boolean(connection) && state.image_tool?.can_enable === true;
-      const canConfirmImages = canEnableImages && imageEnableReview?.version === state.config.version && imageEnableReview.connection === connection;
-      const models = [...new Set([...routes, ...imageRows].map(row => row.model))];
-      const modify = change => {
-        setImageEnableReview(null);
-        setDraft(current => ({ ...current, config: { ...current.config, ...change } }));
-      };
-      const admitted = routes.filter(row => enabled == null || enabled.includes(row.model));
-      const selected = admitted.find(row => row.model === selection?.model && row.group === selection?.group && row.protocol === selection?.protocol);
-      const selectableModels = [...new Set(admitted.map(row => row.model))];
-      const selectableGroups = [...new Set(admitted.filter(row => row.model === selected?.model).map(row => row.group))];
-      const selectableProtocols = admitted.filter(row => row.model === selected?.model && row.group === selected?.group);
-      const choose = row => modify({ selection: row ? { model: row.model, group: row.group, protocol: row.protocol, reasoning: null } : null });
-      const select = (key, value, items, onChange, none) => h('label', { className: 'ast-field' }, t(key),
-        h('select', { value, disabled: busy || !items.length, onChange: e => onChange(e.target.value) },
-          none ? h('option', { value: '' }, t('noSelection')) : null,
-          items.map(item => h('option', { key: item, value: item }, item))));
-
-      const allRoutingGroups = [...new Set([
-        ...routes.map(r => r.group),
-        ...Object.values(state?.routing?.authorization?.model_groups ?? {}).flat(),
-      ])];
-      const activeRoutingGroups = routingGroups.split(',').map(v => v.trim()).filter(Boolean);
-      const toggleRoutingGroup = group => {
-        if (routingMode === 'fixed') { setRoutingGroups(group); return; }
-        const next = activeRoutingGroups.includes(group)
-          ? activeRoutingGroups.filter(g => g !== group)
-          : [...activeRoutingGroups, group];
-        setRoutingGroups(next.join(', '));
-      };
-
-      const loadRouting = () => {
-        const policy = state.routing?.policy;
-        setRoutingMode(policy?.mode ?? 'fixed');
-        setRoutingGroups((policy?.groups ?? []).join(', '));
-        setRoutingCustom(JSON.stringify(policy?.model_groups ?? {}, null, 2));
-        setRoutingCeiling(String(policy?.max_group_ratio ?? state.routing?.authorization?.max_group_ratio ?? 1));
-        setRoutingRpm(String(policy?.max_requests_per_minute ?? 30));
-      };
-      const saveRouting = () => {
-        try {
-          const groups = routingMode === 'custom' ? [] : routingGroups.split(',').map(value => value.trim()).filter(Boolean);
-          const policy = {
-            version: state.routing.version, mode: routingMode, groups,
-            model_groups: routingMode === 'custom' ? JSON.parse(routingCustom) : {},
-            max_group_ratio: Number(routingCeiling), max_requests_per_minute: Number(routingRpm),
-            auto_failover: routingMode !== 'fixed', include_future_models: false,
-          };
-          run('routing', policy, 'PUT');
-        } catch { setError('INVALID_JSON'); }
-      };
-
-      const copyUserCode = async code => {
-        try {
-          await globalThis.navigator?.clipboard?.writeText(code);
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1800);
-        } catch { /* Clipboard unavailable in headless/restricted environment. */ }
-      };
+      const row = (...children) => h('div', { className: 'ast-row' }, ...children);
+      const stack = (...children) => h('div', { className: 'ast-stack' }, ...children);
+      const heading = (key, ...actions) => h('div', { className: 'ast-card-hdr' }, h('h3', null, t(key)), ...actions);
+      const stat = (key, value, sub) => h('div', { className: 'ast-stat' },
+        h('span', { className: 'ast-stat-lbl' }, t(key)), h('span', { className: 'ast-stat-val' }, value),
+        sub ? h('small', { className: 'ast-stat-sub' }, sub) : null);
+      const money = (value, unit) => formatQuota(typeof value === 'number' ? { amount: value } : value, unit, t('unknown'));
+      const count = value => Number.isSafeInteger(value) ? value.toLocaleString() : t('unknown');
 
       if (view === 'summary') return h('span', null, t('summary'));
 
-      const bal = formatQuota(state?.account?.balance, state?.account?.quota_per_unit, t('unknown'));
-      const spent = formatQuota(state?.account?.usage?.spent, state?.account?.quota_per_unit, t('unknown'));
+      function usageOverview() {
+        const totals = canReadUsage && usage?.range === range ? usage.totals : null;
+        const spent = money(totals?.quota, usage?.quota_per_unit);
+        const tokens = Number.isSafeInteger(totals?.prompt_tokens) && Number.isSafeInteger(totals?.completion_tokens)
+          ? totals.prompt_tokens + totals.completion_tokens : null;
+        const shares = totals && Array.isArray(usage.models) ? usage.models : [];
+        return h('div', { className: 'ast-stack ast-divider' },
+          heading('usage', h('div', { className: 'ast-choices', role: 'group', 'aria-label': t('period') },
+            ['day', 'week', 'month'].map(key => button(key, () => { if (key !== range) { setUsage(null); setRange(key); } }, !canReadUsage,
+              { key, 'aria-pressed': range === key })))),
+          !canReadUsage ? muted('usageUnavailable') : !usage ? muted('loading') : !totals ? h('p', { className: 'ast-muted', role: 'status' },
+            t('usageUnavailable'), usage.reason ? ` · ${safeCode(usage.reason)}` : null) : h(React.Fragment, null,
+            h('div', { className: 'ast-stat-grid' }, stat('spent', spent.primary, spent.native),
+              stat('tokens', count(tokens), `${t('input')}: ${count(totals.prompt_tokens)} · ${t('output')}: ${count(totals.completion_tokens)}`),
+              stat('requests', count(totals.requests))),
+            shares.length ? h('div', { className: 'ast-list' }, h('h4', null, t('modelShare')), shares.map(item => {
+              const share = totals.quota > 0 ? Math.min(100, Math.max(0, item.quota * 100 / totals.quota)) : 0;
+              return h('div', { key: item.model, className: 'ast-share' },
+                h('span', null, item.model, ' · ', money(item.quota, usage.quota_per_unit).primary),
+                h('progress', { 'aria-label': item.model, value: share, max: 100 }), `${Number(share.toFixed(1))}%`);
+            })) : muted('noUsage')));
+      }
+
+      function disconnect() {
+        if (mode === 'env') return muted('envDisconnect');
+        if (!device && mode !== 'api_key') return null;
+        if (localReset && device) return h('div', { className: 'ast-alert ast-stack', role: 'group', 'aria-label': t('localResetConfirm') },
+          muted('localResetNote'), h('label', null, h('input', { type: 'checkbox', checked: acknowledgeUnknown,
+            disabled: busy, onChange: e => setAcknowledgeUnknown(e.target.checked) }), t('localResetAck')),
+          row(button('localResetConfirm', () => acknowledgeUnknown && run('local-reset/confirm', {
+            confirmation: localReset.confirmation, acknowledge_revocation_unknown: true,
+          }), busy || !acknowledgeUnknown), button('localResetKeep', () => run('local-reset/cancel', { confirmation: localReset.confirmation }))));
+        if (confirmRevoke) return h('div', { className: 'ast-alert ast-stack' }, muted(device ? 'revokeNote' : 'removeKeyNote'),
+          row(button(device ? 'revokeConfirm' : 'removeKey', () => device ? run('forget') : run('api-key', {}, 'DELETE')),
+            button('cancelConfirm', () => setConfirmRevoke(false))));
+        return row(button('revoke', () => setConfirmRevoke(true)), device && button('localDisconnect', () => run('local-reset/prepare')));
+      }
+
+      function account() {
+        if (!state) return muted('loading');
+        if (pending) {
+          const url = pending.verification_uri_complete || pending.verification_uri;
+          return stack(h('p', null, t('pending')),
+            h('div', { className: 'ast-code-box' }, h('code', { className: 'ast-code' }, pending.user_code),
+              button(copied === 'code' ? 'copied' : 'copyCode', () => copy('code', pending.user_code), false)),
+            url && h('div', { className: 'ast-code-box' }, h('code', { className: 'ast-url ast-stretch' }, url),
+              button(copied === 'url' ? 'copied' : 'copyLink', () => copy('url', url), false)),
+            h('small', null, `${t('expires')}: ${new Date(pending.expires_at).toLocaleString()}`),
+            muted('pendingNote'), pending.last_error && h('div', { role: 'status', className: 'ast-notice' }, `${t('pollRetrying')}: ${safeCode(pending.last_error)}`),
+            row(button('authorize', () => run('open')), button('cancel', () => run('cancel'))));
+        }
+        if (!state.connected) {
+          const changed = endpoint.trim() !== (state.base_url ?? '');
+          return stack(muted('connectNote'), row(button('connect', () => !changed && run('start', {}), busy || changed, { className: 'ast-main' })),
+            changed && muted('saveEndpointFirst'),
+            h('details', { onToggle: e => { if (!e.currentTarget.open) setApiKey(''); } }, h('summary', null, t('useKey')),
+              stack(muted('keyLimits'), h('code', { className: 'ast-url' }, state.base_url),
+                h('label', { className: 'ast-field' }, t('keyLabel'), h('input', {
+                  type: 'password', value: apiKey, autoComplete: 'off', spellCheck: false, disabled: busy,
+                  onChange: e => setApiKey(e.target.value),
+                })), row(button('saveKey', () => !changed && apiKey.trim() && run('api-key', {
+                  api_key: apiKey.trim(), base_url: state.base_url,
+                }, 'PUT'), busy || changed || !apiKey.trim())), muted('envNote'))));
+        }
+        const balance = money(state.account?.balance, state.account?.quota_per_unit);
+        return stack(row(h('strong', null, device ? state.account?.display_name ?? t('unknown') : t('keyLabel')),
+          h('span', { className: 'ast-badge' }, t(`mode_${mode}`)),
+          device && state.account?.group && h('span', { className: 'ast-muted' }, state.account.group)),
+          device ? row(stat('balance', balance.primary, balance.native), button('recharge', () => run('recharge')),
+            button('invitations', () => run('invitations'))) : muted('keyLimits'),
+          device && muted('reward'), disconnect(), device && usageOverview());
+      }
+
+      const routes = state?.catalog ?? [];
+      const imageRows = device ? state.image_catalog ?? [] : [];
+      const config = state?.config?.config;
+      const writable = Boolean(state?.connected && connection && state.preferences_write?.available && config && Number.isSafeInteger(state.config.version));
+      const revision = { version: state?.config?.version, connection };
+      const models = [...new Set([...routes, ...imageRows].map(item => item.model))];
+
+      function whitelist() {
+        const enabled = draft ? draft.models : config?.enabled_models;
+        const selected = models.filter(name => selectedBy(enabled, name));
+        const results = models.filter(name => name.toLowerCase().includes(filter.trim().toLowerCase()));
+        const selection = config?.selection;
+        const staleSelection = selection && (!selectedBy(config.enabled_models, selection.model) || !routes.some(item =>
+          item.model === selection.model && item.group === selection.group && item.protocol === selection.protocol &&
+          (selection.reasoning == null || item.reasoning?.includes(selection.reasoning))));
+        const save = enabled_models => writable && run('whitelist', { enabled_models, ...revision }, 'PUT');
+        return h('section', { className: 'ast-card' }, heading('models',
+          h('span', { className: 'ast-badge' }, enabled === null ? t('all') : `${selected.length} / ${models.length}`)),
+          muted('whitelist'),
+          !writable && muted(state.preferences_write?.reason === 'CATALOG_SCOPE_REQUIRED' ? 'error_CATALOG_SCOPE_REQUIRED' : 'preferencesUnavailable'),
+          draft && h('div', { role: 'alert', className: 'ast-alert ast-stack' }, t('draft'),
+            row(button('save', () => save(enabled === null ? null : selected), busy || !writable), button('reset', () => { setDraft(null); setError(null); }))),
+          row(h('input', { type: 'search', className: 'ast-stretch', 'aria-label': t('modelFilter'), placeholder: t('modelFilter'),
+            value: filter, onChange: e => setFilter(e.target.value) }),
+          button('showAll', () => save(null), busy || !writable), button('selectAll', () => save(models), busy || !writable || !models.length),
+          button('clearAll', () => save([]), busy || !writable)),
+          results.length ? h('div', { className: 'ast-list' }, results.map(name => h('label', { key: name },
+            h('input', { type: 'checkbox', checked: selectedBy(enabled, name), disabled: busy || !writable,
+              onChange: e => save(checkedList(models, enabled, name, e.target.checked)) }), name))) : muted(models.length ? 'pickerNoMatch' : 'noRoutes'),
+          staleSelection && !draft && row(button('clearUnavailableSelection', () => save(enabled === null ? null : selected), busy || !writable)));
+      }
+
+      function media() {
+        const permitted = imageRows.filter(item => selectedBy(config?.enabled_models, item.model));
+        const ids = permitted.map(item => item.id);
+        const selected = state.image_models == null ? null : ids.filter(id => state.image_models.includes(id));
+        const hasChoice = Boolean((selected ?? ids).length);
+        const enabled = config?.image_generation === true;
+        const allowed = writable && !draft && state.image_tool?.authorized === true;
+        const canSwitch = allowed && (enabled || hasChoice && state.image_tool.can_enable === true);
+        const update = (next, choices) => allowed && run('image-settings', { enabled: next, models: choices, ...revision }, 'PUT');
+        const toggle = event => {
+          const next = event.target.checked;
+          // A catalog refresh, checkbox edit, or synthetic change must not opt the user into spending.
+          if (!canSwitch || next === enabled || (next && event.isTrusted !== true)) return;
+          return update(next, selected);
+        };
+        const choose = (id, checked) => {
+          const choices = checkedList(ids, selected, id, checked);
+          return update(enabled && hasChoice && choices.length > 0, choices);
+        };
+        return h('section', { className: 'ast-card' }, heading('media', h('label', null,
+          h('input', { type: 'checkbox', role: 'switch', 'aria-label': t('enableImages'), checked: enabled, disabled: busy || !canSwitch,
+            onChange: toggle }), t(enabled ? 'imageEnabled' : 'imageDisabled'))),
+          h('p', null, t('enableImagesNote')), muted('mediaNote'),
+          !writable && muted(state.preferences_write?.reason === 'CATALOG_SCOPE_REQUIRED' ? 'imagePreferencesScope' : 'imagePreferencesUnavailable'),
+          draft && muted('imagePreferencesDraft'), !hasChoice && permitted.length > 0 && muted('selectImage'),
+          permitted.length ? h('div', { className: 'ast-list', 'aria-label': t('imageCatalog') }, permitted.map(item =>
+            h('label', { key: item.id }, h('input', { type: 'checkbox', checked: selectedBy(selected, item.id), disabled: busy || !allowed,
+              value: item.id, onChange: e => choose(item.id, e.target.checked) }),
+            h('span', { className: 'ast-stretch' }, [item.model, item.group, item.mode].filter(Boolean).join(' · ')),
+            h('small', { className: 'ast-muted' }, item.max_quota == null ? t('priceUnknown') : `≤ ${money(item.max_quota, state.account?.quota_per_unit).primary}`))))
+            : muted(imageRows.length ? 'enableModelFirst' : 'imageUnavailable'));
+      }
+
+      function routing() {
+        const groups = [...new Set([...routes.map(item => item.group), ...Object.values(state.routing?.authorization?.model_groups ?? {}).flat()])];
+        const active = routingGroups.split(',').map(v => v.trim()).filter(Boolean);
+        const writableRoute = state.routing_write?.available === true && Boolean(state.routing?.authorization);
+        const toggle = group => setRoutingGroups(routingMode === 'fixed' ? group :
+          (active.includes(group) ? active.filter(name => name !== group) : [...active, group]).join(', '));
+        const load = () => {
+          const policy = state.routing.policy;
+          setRoutingMode(policy?.mode ?? 'fixed'); setRoutingGroups((policy?.groups ?? []).join(', '));
+          setRoutingCustom(JSON.stringify(policy?.model_groups ?? {}, null, 2));
+          setRoutingCeiling(String(policy?.max_group_ratio ?? state.routing.authorization.max_group_ratio ?? 1));
+          setRoutingRpm(String(policy?.max_requests_per_minute ?? 30));
+        };
+        const save = () => {
+          try {
+            return run('routing', {
+              version: state.routing.version, mode: routingMode, groups: routingMode === 'custom' ? [] : active,
+              model_groups: routingMode === 'custom' ? JSON.parse(routingCustom) : {},
+              max_group_ratio: Number(routingCeiling), max_requests_per_minute: Number(routingRpm),
+              auto_failover: routingMode !== 'fixed', include_future_models: false,
+            }, 'PUT');
+          } catch { setError('INVALID_JSON'); }
+        };
+        const submit = write => {
+          try { return write ? run('routing', JSON.parse(proposal), 'PUT') : run('routing-proposal', JSON.parse(proposal)); }
+          catch { setError('INVALID_JSON'); }
+        };
+        return h('details', null, h('summary', null, t('routing')), stack(
+          state.routing?.legacy && muted('legacy'), muted('routingFields'), muted('legacyReset'), muted('policyNote'),
+          writableRoute ? stack(row(button('loadRouting', load)),
+            h('label', { className: 'ast-field' }, t('routingMode'),
+              h('select', { value: routingMode, disabled: busy, onChange: e => setRoutingMode(e.target.value) },
+                ['fixed', 'auto', 'custom'].map(key => h('option', { key, value: key }, t(key))))),
+            routingMode === 'custom'
+              ? h('label', { className: 'ast-field' }, t('customGroups'), h('textarea', { value: routingCustom, disabled: busy, onChange: e => setRoutingCustom(e.target.value) }))
+              : stack(groups.length > 0 && h('div', { className: 'ast-chips', role: 'group', 'aria-label': t('routingGroupsSelect') }, groups.map(group =>
+                h('button', { key: group, type: 'button', disabled: busy, className: 'ast-chip', 'aria-pressed': active.includes(group), onClick: () => toggle(group) }, group))),
+              h('label', { className: 'ast-field' }, t('groups'), h('input', { value: routingGroups, disabled: busy, onChange: e => setRoutingGroups(e.target.value) }))),
+            h('div', { className: 'ast-stat-grid' },
+              h('label', { className: 'ast-field' }, t('ceiling'), h('input', { type: 'number', min: 0, max: state.routing.authorization.max_group_ratio, step: 'any', value: routingCeiling, disabled: busy, onChange: e => setRoutingCeiling(e.target.value) })),
+              h('label', { className: 'ast-field' }, t('rpm'), h('input', { type: 'number', min: 1, max: 10000, value: routingRpm, disabled: busy, onChange: e => setRoutingRpm(e.target.value) }))),
+            row(button('routingWrite', save)), muted('routingWriteNote')) : muted('routingRejected'),
+          h('pre', null, JSON.stringify(state.routing, null, 2)),
+          h('label', { className: 'ast-field' }, t('proposal'), h('textarea', { value: proposal, onChange: e => { setProposal(e.target.value); setProposalResult(null); }, spellCheck: false, disabled: busy })),
+          row(button('validateProposal', () => submit(false), busy || !proposal), button('applyProposal', () => submit(true), busy || !proposal || !writableRoute)),
+          proposalResult && h('pre', null, JSON.stringify(proposalResult, null, 2))));
+      }
+
+      function diagnostics() {
+        return h('details', null, h('summary', null, t('diagnostics')), stack(
+          state.updated_at && h('small', null, `${t('updated')}: ${state.updated_at}`),
+          config && h('small', null, `${t('version')}: ${state.config.version}`),
+          state.compact_catalog && muted('compact'),
+          device && state.backend_mode && state.backend_mode !== 'unknown' && muted(state.backend_mode === 'legacy' ? 'backendLegacy' : 'backendScoped'),
+          device && state.grant && stack(h('small', null, `${t('grantedScopes')}: ${state.grant.scopes?.join(', ') ?? t('unknown')}`),
+            h('small', null, `${t('expiresAt')}: ${state.grant.expires_at ? new Date(state.grant.expires_at * 1000).toLocaleString() : t('unknown')}`)),
+          muted('catalogNote'), h('div', { className: 'ast-table' }, h('table', null,
+            h('thead', null, h('tr', null, ['model', 'group', 'protocol', 'ratio', 'evidence'].map(key => h('th', { key }, t(key))))),
+            h('tbody', null, routes.map(item => h('tr', { key: item.id }, [item.model, item.group, item.protocol, item.ratio ?? t('unknown'), item.protocol_evidence]
+              .map((value, i) => h('td', { key: i }, value))))))),
+          device && imageRows.length > 0 && stack(muted('imageCatalogNote'), h('div', { className: 'ast-list' }, imageRows.map(item =>
+            h('div', { key: item.id }, h('strong', null, `${item.model} · ${item.group} · ${item.mode}`),
+              h('p', { className: 'ast-muted' }, `${item.sizes?.join(', ')} · ${t('imageQuality')}: ${item.qualities?.join(', ') || t('nativeDefault')} · ${t('imageCount')}: ${item.counts?.join(', ')} · ${t('imageReference')}: ${item.max_reference_images} · ${t('imageMask')}: ${item.supports_mask ? '✓' : '—'}`),
+              h('p', { className: 'ast-muted' }, `${t('price')}: ${item.pricing_mode} · ${item.max_quota ?? t('unknown')} SITE_QUOTA · ${item.pricing_source}`)))), muted('imageUse')),
+          device && Boolean(state.image_attempts?.length) && stack(h('h4', null, t('imageAttempts')), h('pre', null, JSON.stringify(state.image_attempts, null, 2)))));
+      }
+
+      function advanced() {
+        const locked = Boolean(state.connected || pending);
+        const changed = endpoint.trim() && endpoint.trim() !== state.base_url;
+        return h('details', { className: 'ast-divider' }, h('summary', null, t('advanced')), stack(
+          h('label', { className: 'ast-field' }, t('endpoint'), h('input', { type: 'url', value: endpoint, disabled: busy || locked,
+            autoComplete: 'off', spellCheck: false, onChange: e => { setEndpoint(e.target.value); setApiKey(''); } })),
+          muted(locked ? 'endpointLocked' : 'endpointNote'),
+          !locked && row(button('saveEndpoint', () => changed && run('endpoint', { base_url: endpoint.trim() }, 'PUT'), busy || !changed)),
+          row(button('localStatus', () => run('status', undefined, 'GET')), button('site', () => run('site'))),
+          pending?.requested_scopes && h('small', null, `${t('requestedScopes')}: ${pending.requested_scopes.join(', ')}`),
+          device && routing(), state.connected && diagnostics()));
+      }
 
       return h('div', { className: 'dsh-astelume', 'aria-busy': busy }, h('style', null, css),
-        // Card 1: Connection & Device Scopes
-        h('section', { className: 'ast-card' },
-          h('div', { className: 'ast-card-hdr' },
-            h('div', { className: 'ast-row' },
-              h('span', { className: `ast-badge ${state?.connected ? 'ast-badge-ok' : ''}` }, t(state?.connected ? 'connected' : 'disconnected')),
-              state?.connected && state.backend_mode && state.backend_mode !== 'unknown'
-                ? h('span', { className: 'ast-badge' }, t(state.backend_mode === 'legacy' ? 'backendLegacy' : 'backendScoped'))
-                : null),
-            h('div', { className: 'ast-row' },
-              button('localStatus', () => run('status', undefined, 'GET')),
-              button('refresh', () => run('refresh')),
-              button('site', () => run('site')))),
-          !state ? muted('loading') : null,
-          state && !state.connected && !state.pending ? h('div', { style: { display: 'grid', gap: '10px' } },
-            h('fieldset', { disabled: busy }, h('legend', null, t('scopes')),
-              [['inference', 'scopeInference'], ['account:read', 'scopeAccount'], ['catalog:read', 'scopeCatalog'], ['media', 'scopeMedia'], ['routing:write', 'scopeRouting']].map(([scope, label]) =>
-                h('label', { key: scope },
-                  h('input', { type: 'checkbox', checked: requestedScopes.includes(scope), onChange: e => setRequestedScopes(current => e.target.checked ? [...current, scope] : current.filter(value => value !== scope)) }),
-                  t(label)))),
-            h('div', { className: 'ast-row' }, button('connect', () => run('start', { scopes: requestedScopes }), busy || !requestedScopes.length))) : null,
-          state?.pending ? h('div', { style: { display: 'grid', gap: '10px' } },
-            h('p', null, t('pending')),
-            h('div', { className: 'ast-code-box' },
-              h('code', { className: 'ast-code' }, state.pending.user_code),
-              button(copied ? 'copied' : 'copyCode', () => copyUserCode(state.pending.user_code), false)),
-            h('p', null, `${t('expires')}: ${new Date(state.pending.expires_at).toLocaleString()}`),
-            muted('pendingNote'),
-            state.pending.requested_scopes ? h('p', { className: 'ast-muted' }, `${t('requestedScopes')}: ${state.pending.requested_scopes.join(', ')}`) : null,
-            h('div', { className: 'ast-row' }, button('authorize', () => run('open')), button('cancel', () => run('cancel')))) : null,
-          state?.failure ? h('div', { role: 'alert', className: 'ast-alert' }, `${t('pollFailure')}: ${state.failure}`) : null,
-          state?.connected ? h('div', { style: { display: 'grid', gap: '10px' } },
-            localReset ? h('div', { className: 'ast-alert', role: 'group', 'aria-label': t('localResetConfirm') }, muted('localResetNote'),
-              h('label', null, h('input', { type: 'checkbox', checked: acknowledgeUnknown, disabled: busy, onChange: e => setAcknowledgeUnknown(e.target.checked) }), t('localResetAck')),
-              h('div', { className: 'ast-row' }, button('localResetConfirm', () => run('local-reset/confirm', { confirmation: localReset.confirmation, acknowledge_revocation_unknown: acknowledgeUnknown }), busy || !acknowledgeUnknown),
-                button('localResetKeep', () => run('local-reset/cancel', { confirmation: localReset.confirmation }))))
-              : h('div', { className: 'ast-row' },
-                !confirmRevoke ? button('revoke', () => setConfirmRevoke(true))
-                  : h('div', { className: 'ast-alert', style: { width: '100%' } }, muted('revokeNote'),
-                    h('div', { className: 'ast-row' }, button('revokeConfirm', () => run('forget')), button('cancelConfirm', () => setConfirmRevoke(false)))),
-                button('localDisconnect', () => run('local-reset/prepare')))) : null,
-          error ? h('div', { role: 'alert', className: 'ast-alert' },
-            h('p', null, t(`error_${Object.hasOwn(dictionaries.en, `error_${error}`) ? error : 'OTHER'}`)),
-            h('small', null, `${t('code')}: ${error}`)) : null,
-          notice ? h('p', { role: 'status', className: 'ast-notice' }, t(notice)) : null,
-          state?.errors && Object.keys(state.errors).length ? h('div', { role: 'alert', className: 'ast-alert' },
-            t('problems'),
-            h('ul', null, Object.entries(state.errors).map(([key, value]) => h('li', { key }, `${key}: ${value}`)))) : null),
-
-        state?.connected ? h(React.Fragment, null,
-          // Card 2: Account & Usage
-          h('section', { className: 'ast-card' },
-            h('div', { className: 'ast-card-hdr' },
-              h('h3', null, t('account')),
-              h('div', { className: 'ast-row' }, button('recharge', () => run('recharge')), button('invitations', () => run('invitations')))),
-            h('div', { className: 'ast-stat-grid' },
-              h('div', { className: 'ast-stat' },
-                h('span', { className: 'ast-stat-lbl' }, t('account')),
-                h('span', { className: 'ast-stat-val' }, state.account?.display_name ?? t('unknown')),
-                h('span', { className: 'ast-stat-sub' }, `${t('group')}: ${state.account?.group ?? t('unknown')}`)),
-              h('div', { className: 'ast-stat' },
-                h('span', { className: 'ast-stat-lbl' }, t('balance')),
-                h('span', { className: 'ast-stat-val' }, bal.primary),
-                bal.native ? h('span', { className: 'ast-stat-sub' }, bal.native) : null),
-              h('div', { className: 'ast-stat' },
-                h('span', { className: 'ast-stat-lbl' }, t('spent')),
-                h('span', { className: 'ast-stat-val' }, spent.primary),
-                h('span', { className: 'ast-stat-sub' }, `${t('tokens')}: ${state.account?.usage?.tokens ?? t('unknown')}`)),
-              h('div', { className: 'ast-stat' },
-                h('span', { className: 'ast-stat-lbl' }, t('grantedScopes')),
-                h('span', { className: 'ast-stat-val', style: { fontSize: '13px' } }, state.grant?.scopes.join(', ') ?? t('unknown')),
-                h('span', { className: 'ast-stat-sub' }, `${t('expiresAt')}: ${state.grant?.expires_at ? new Date(state.grant.expires_at * 1000).toLocaleString() : t('unknown')}`))),
-            state.account?.usage?.period ? h('small', { className: 'ast-muted' }, `${t('period')}: ${state.account.usage.period}`) : null,
-            muted('reward')),
-
-          // Card 3: Models & Preferences
-          h('section', { className: 'ast-card' },
-            h('div', { className: 'ast-card-hdr' },
-              h('h3', null, t('models')),
-              draft ? h('span', { className: `ast-badge ${dirty ? 'ast-badge-warn' : ''}` }, `${t('version')}: ${draft.version}${dirty ? ` · ${t('draft')}` : ''}`) : null),
-            muted('catalogNote'),
-            !routes.length ? muted('noRoutes') : null,
-            draft ? h(React.Fragment, null,
-              h('label', null, h('input', { type: 'checkbox', checked: enabled !== null, disabled: busy, onChange: e => modify({ enabled_models: e.target.checked ? [...models] : null }) }), t('whitelist')),
-              enabled !== null ? h(React.Fragment, null,
-                h('div', { className: 'ast-row' },
-                  h('input', { type: 'search', 'aria-label': t('modelFilter'), placeholder: t('modelFilter'), value: filter, onChange: e => setFilter(e.target.value), style: { flex: 1, minWidth: '140px' } }),
-                  button('selectAll', () => modify({ enabled_models: [...models] }), busy),
-                  button('clearAll', () => modify({ enabled_models: [], selection: null }), busy)),
-                h('div', { className: 'ast-list' },
-                  models.filter(name => name.toLowerCase().includes(filter.toLowerCase())).map(name =>
-                    h('label', { key: name },
-                      h('input', { type: 'checkbox', checked: enabled.includes(name), disabled: busy, onChange: e => modify({ enabled_models: e.target.checked ? [...enabled, name] : enabled.filter(x => x !== name), ...(selection?.model === name && !e.target.checked ? { selection: null } : {}) }) }),
-                      name)))) : muted('all'),
-              select('model', selected?.model ?? '', selectableModels, model => choose(admitted.find(row => row.model === model)), true),
-              selection && !selected ? button('clearUnavailableSelection', () => { if (preferencesWritable) choose(null); }, busy || !preferencesWritable) : null,
-              select('group', selected?.group ?? '', selectableGroups, group => choose(admitted.find(row => row.model === selected?.model && row.group === group && row.protocol === selected?.protocol) ?? admitted.find(row => row.model === selected?.model && row.group === group)), false),
-              select('protocol', selected?.protocol ?? '', [...new Set(selectableProtocols.map(row => row.protocol))], protocol => choose(selectableProtocols.find(row => row.protocol === protocol)), false),
-              h('label', { className: 'ast-field' }, t('reasoning'),
-                h('select', { value: selection?.reasoning ?? '', disabled: busy || !selected?.reasoning.length, onChange: e => modify({ selection: { ...selection, reasoning: e.target.value || null } }) },
-                  h('option', { value: '' }, t('defaultReasoning')),
-                  (selected?.reasoning ?? []).map(level => h('option', { key: level, value: level }, level)))),
-              muted('selectionNote'),
-              h('div', { className: 'ast-row' },
-                button('save', () => { if (preferencesWritable && dirty) run('config', { ...draft, connection }, 'PUT'); }, busy || !dirty || !preferencesWritable),
-                button('reset', () => { setImageEnableReview(null); setDraft(state.config); }, busy || !dirty))) : null),
-
-          // Card 4: Routing Policy
-          h('section', { className: 'ast-card' },
-            h('div', { className: 'ast-card-hdr' },
-              h('h3', null, t('routing')),
-              state.routing?.legacy ? h('span', { className: 'ast-badge' }, t('legacy')) : null),
-            muted('routingFields'),
-            muted('legacyReset'),
-            muted('policyNote'),
-            state.routing_write?.available ? h('div', { style: { display: 'grid', gap: '10px' } },
-              h('div', { className: 'ast-row' }, button('loadRouting', loadRouting)),
-              h('label', { className: 'ast-field' }, t('routingMode'),
-                h('select', { value: routingMode, disabled: busy, onChange: e => setRoutingMode(e.target.value) },
-                  ['fixed', 'auto', 'custom'].map(mode => h('option', { key: mode, value: mode }, t(mode))))),
-              routingMode === 'custom'
-                ? h('label', { className: 'ast-field' }, t('customGroups'), h('textarea', { value: routingCustom, disabled: busy, onChange: e => setRoutingCustom(e.target.value) }))
-                : h('div', { style: { display: 'grid', gap: '8px' } },
-                    allRoutingGroups.length ? h('div', { style: { display: 'grid', gap: '4px' } },
-                      h('small', { className: 'ast-muted' }, t('routingGroupsSelect')),
-                      h('div', { className: 'ast-chips' }, allRoutingGroups.map(g =>
-                        h('button', { key: g, type: 'button', disabled: busy, className: `ast-chip ${activeRoutingGroups.includes(g) ? 'ast-chip-active' : ''}`, onClick: () => toggleRoutingGroup(g) }, g)))) : null,
-                    h('label', { className: 'ast-field' }, t('groups'), h('input', { value: routingGroups, disabled: busy, onChange: e => setRoutingGroups(e.target.value) }))),
-              h('div', { className: 'ast-stat-grid' },
-                h('label', { className: 'ast-field' }, t('ceiling'), h('input', { type: 'number', min: 0, max: state.routing.authorization.max_group_ratio, step: 'any', value: routingCeiling, disabled: busy, onChange: e => setRoutingCeiling(e.target.value) })),
-                h('label', { className: 'ast-field' }, t('rpm'), h('input', { type: 'number', min: 1, max: 10000, value: routingRpm, disabled: busy, onChange: e => setRoutingRpm(e.target.value) }))),
-              h('div', { className: 'ast-row' }, button('routingWrite', saveRouting)),
-              muted('routingWriteNote')) : muted('routingRejected')),
-
-          // Card 5: Image Generation & Edits
-          h('section', { className: 'ast-card' },
-            h('div', { className: 'ast-card-hdr' },
-              h('h3', null, t('media')),
-              h('span', { className: `ast-badge ${state.config?.config.image_generation ? 'ast-badge-ok' : ''}` },
-                t(state.config?.config.image_generation ? 'imageEnabled' : 'imageDisabled'))),
-            muted('mediaNote'),
-            !preferencesWritable ? muted(state.preferences_write?.reason === 'CATALOG_SCOPE_REQUIRED' ? 'imagePreferencesScope' : 'imagePreferencesUnavailable') : null,
-            dirty && !state.config?.config.image_generation ? muted('imagePreferencesDraft') : null,
-            state.config?.config.image_generation ? button('imageDisabled', () => {
-              if (preferencesWritable) run('config', { version: state.config.version, connection, config: { ...state.config.config, image_generation: false } }, 'PUT');
-            }, busy || !preferencesWritable) : !imageEnableReview ? button('enableImages', () => {
-              if (canEnableImages) run('image-enable/prepare', { ...draft, connection });
-            }, busy || !canEnableImages) : null,
-            imageEnableReview ? h('div', { className: 'ast-notice', role: 'group', 'aria-label': t('enableImages') }, muted('enableImagesNote'),
-              canConfirmImages ? h('p', null, `${t('version')}: ${imageEnableReview.version} · ${enabled === null ? t('all') : `${t('whitelist')}: ${enabled.join(', ')}`}`) : muted('imageReviewStale'),
-              h('div', { className: 'ast-row' },
-                button('enableImagesConfirm', () => {
-                  if (canConfirmImages) run('config', { version: imageEnableReview.version, connection: imageEnableReview.connection,
-                    config: { ...state.config.config, image_generation: true }, confirmation: imageEnableReview.confirmation }, 'PUT');
-                }, busy || !canConfirmImages),
-                button('cancelEnableImages', () => run('image-enable/cancel')))) : null,
-            h('h4', null, t('imageCatalog')), muted('imageCatalogNote'),
-            imageRows.length ? h('div', { className: 'ast-list', 'aria-label': t('imageCatalog') }, imageRows.map(row => h('div', { key: row.id },
-              h('strong', null, `${row.model} · ${row.group} · ${row.mode}`),
-              h('p', { className: 'ast-muted' }, `${row.sizes.join(', ')} · ${t('imageQuality')}: ${row.qualities.join(', ') || t('nativeDefault')} · ${t('imageCount')}: ${row.counts.join(', ')} · ${t('imageReference')}: ${row.max_reference_images} · ${t('imageMask')}: ${row.supports_mask ? '✓' : '—'}`),
-              h('p', { className: 'ast-muted' }, `${t('price')}: ${row.pricing_mode} · ${row.max_quota ?? t('unknown')} SITE_QUOTA · ${row.pricing_source}`)))) : muted('imageUnavailable'),
-            muted('imageUse')),
-
-          // Card 6: Advanced Diagnostics
-          h('section', { className: 'ast-card' },
-            h('details', null, h('summary', null, t('diagnostics')),
-              h('div', { style: { display: 'grid', gap: '12px', marginTop: '12px' } },
-                h('h4', null, t('evidence')),
-                h('div', { style: { overflowX: 'auto' } }, h('table', null,
-                  h('thead', null, h('tr', null, ['model', 'group', 'protocol', 'ratio', 'evidence'].map(key => h('th', { key }, t(key))))),
-                  h('tbody', null, routes.map(row => h('tr', { key: row.id }, [row.model, row.group, row.protocol, row.ratio ?? t('unknown'), row.protocol_evidence].map((value, i) => h('td', { key: i }, value))))))),
-                h('h4', null, t('routing')),
-                h('pre', null, JSON.stringify(state.routing, null, 2)),
-                h('label', { className: 'ast-field' }, t('proposal'), h('textarea', { value: proposal, onChange: e => setProposal(e.target.value), spellCheck: false, disabled: busy })),
-                h('div', { className: 'ast-row' },
-                  button('validateProposal', () => { try { run('routing-proposal', JSON.parse(proposal)); } catch { setError('INVALID_JSON'); } }, busy || !proposal),
-                  button('routingWrite', () => { try { run('routing', JSON.parse(proposal), 'PUT'); } catch { setError('INVALID_JSON'); } }, busy || !proposal || !state.routing_write?.available)),
-                proposalResult ? h('pre', null, JSON.stringify(proposalResult, null, 2)) : null,
-                state.image_attempts?.length ? h('div', null,
-                  h('h4', null, t('imageAttempts')),
-                  h('pre', null, JSON.stringify(state.image_attempts, null, 2))) : null))),
-        ) : h('section', { className: 'ast-card' }, h('h3', null, t('media')), muted('mediaNote')),
-        state?.updated_at ? h('small', { className: 'ast-muted' }, `${t('updated')}: ${state.updated_at}`) : null);
+        h('section', { className: 'ast-card' }, heading('account', row(
+          h('span', { className: `ast-badge ${state?.connected ? 'ast-badge-ok' : ''}` }, t(state?.connected ? 'connected' : 'disconnected')),
+          state?.connected && button('refresh', () => run('refresh')))),
+        account(), !state && error && row(button('localStatus', () => run('status', undefined, 'GET'))),
+        state?.failure && h('div', { role: 'alert', className: 'ast-alert' }, `${t('pollFailure')}: ${safeCode(state.failure)}`),
+        error && h('div', { role: 'alert', className: 'ast-alert' },
+          h('p', null, t(`error_${Object.hasOwn(dictionaries.en, `error_${error}`) ? error : 'OTHER'}`)),
+          h('small', null, `${t('code')}: ${error}`)),
+        notice && h('p', { role: 'status', className: 'ast-notice' }, t(notice)),
+        state?.errors && Object.keys(state.errors).length > 0 && h('div', { role: 'alert', className: 'ast-alert' }, t('problems'),
+          h('ul', null, Object.entries(state.errors).map(([key, value]) => h('li', { key }, `${key}: ${safeCode(value)}`))))),
+        state?.connected && whitelist(), device && media(), state && advanced());
     }
     // --- src/client/model-picker.js ---
     function buildAstelumeTree(models) {
@@ -884,7 +1056,7 @@ window.__ModuleLoader__.load({
         if (!available) return null;
 
         const groups = state?.groups ?? [];
-        const current = state?.selection ?? state?.pending ?? null;
+        const current = state?.current ?? state?.selection ?? state?.pending ?? null;
         const isPending = Boolean(state?.pending);
         const currentGroup = groups.find(g => g.id === current?.provider);
         const currentModel = currentGroup?.models?.find(m => m.id === current?.model);
@@ -1071,13 +1243,296 @@ window.__ModuleLoader__.load({
           portal);
       };
     }
+    // --- src/client/group-level.js ---
+    const routeFields = ['group', 'protocol'];
+    const routeKey = field => `${NS}-${field}`;
+    const routeTitle = (field, t) => `Astelume · ${t(field === 'group' ? 'pickerGroup' : 'pickerProtocol')}`;
+    const sameRoute = (a, b) => a.model === b?.model && a.group === b.group && a.protocol === b.protocol;
+
+    // The Host catalog is unfolded even when DSH publishes a single bare id per model.
+    function routeRows(status, model) {
+      const enabled = status.config?.config?.enabled_models;
+      if (!status.connected || status.errors?.config || status.errors?.routing || status.errors?.catalog ||
+          !(enabled === null || Array.isArray(enabled) && enabled.includes(model))) return [];
+      return (status.catalog ?? []).filter(row => row.model === model && row.group && row.protocol && row.id &&
+        Number.isFinite(row.ratio) && row.ratio >= 0);
+    }
+
+    function routeChoices(rows, current, field) {
+      if (field === 'protocol') return rows.filter(r => r.group === current.group);
+      // Keep the protocol when possible. Otherwise show the exact fallback before the click.
+      const groups = new Map();
+      for (const row of rows) if (!groups.has(row.group) || row.protocol === current.protocol) groups.set(row.group, row);
+      return [...groups.values()];
+    }
+
+    function routeCaption(row, field) {
+      return field === 'group' ? `${row.group} · ${row.ratio}x · ${row.protocol}` : row.protocol;
+    }
+
+    async function readRouteLevel(session, raw, signal) {
+      const legacy = parseAstelumeRouteId(raw);
+      const model = legacy?.model ?? raw;
+      const status = await request('status', 'GET', undefined, signal);
+      const rows = routeRows(status, model);
+      if (!rows.length) return { rows };
+      // Opening the picker never migrates a persisted selection or writes preferences.
+      const saved = legacy ?? await request(`session-route?session=${encodeURIComponent(session)}&model=${encodeURIComponent(model)}`, 'GET', undefined, signal);
+      const current = rows.find(row => sameRoute(row, saved));
+      if (!current) throw new Error('ROUTE_NOT_IN_POLICY');
+      return { current, rows, compact: status.compact_catalog === true };
+    }
+
+    // Both UIs consume the same session store as /model. A route-only change for a
+    // compact id never performs a second model selection or rewrites global defaults.
+    function createRouteControls(React) {
+      const h = React.createElement;
+      return function RouteControls({ sessionId, directory, locked, t, openPane, dismiss, reportFailure, field, Menu }) {
+        const store = directory.store;
+        const snapshot = React.useSyncExternalStore(fn => store.subscribe(fn), () => store.getSnapshot());
+        const selected = snapshot.current;
+        const raw = selected?.provider === 'astelume' ? selected.model : null;
+        const [level, setLevel] = React.useState(null);
+        const [revision, reload] = React.useState(0);
+        const lifetime = React.useRef(null);
+        React.useEffect(() => {
+          if (!raw || !sessionId) return;
+          const controller = new AbortController();
+          const active = { raw, sessionId, signal: controller.signal, saving: false };
+          lifetime.current = active;
+          setLevel(null);
+          readRouteLevel(sessionId, raw, active.signal).then(value => {
+            if (!active.signal.aborted) setLevel({ ...value, active });
+          }).catch(() => { if (!active.signal.aborted) setLevel({ active, failed: true }); });
+          return () => { controller.abort(); lifetime.current = null; };
+        }, [sessionId, raw, store, revision]);
+
+        if (!raw || !sessionId) return null;
+        const disabled = Boolean(locked || snapshot.pending || level?.saving);
+        const active = level?.active;
+        if (!active || active.raw !== raw || active.sessionId !== sessionId) return h('small', { role: 'status' }, t('loading'));
+        if (level.failed) return h('button', { type: 'button', role: 'menuitem', disabled, onClick: () => reload(n => n + 1) },
+          `Astelume · ${t('requestFailed')} · ${t('pickerRetry')}`);
+        if (!level.current) return field ? h('small', null, t('noRoutes')) : null;
+
+        const live = () => {
+          const state = store.getSnapshot();
+          return active === lifetime.current && !state.pending && state.current?.provider === 'astelume' && state.current.model === raw;
+        };
+        const choose = async row => {
+          if (disabled || active.saving || !live()) return false;
+          if (sameRoute(row, level.current)) { dismiss?.(); return true; }
+          active.saving = true;
+          setLevel({ ...level, saving: true });
+          try {
+            const { model, group, protocol } = row;
+            const saved = await request('session-route', 'PUT', { session: sessionId, model, group, protocol }, active.signal);
+            if (!sameRoute(row, saved) || !live()) throw new Error('ROUTE_MISMATCH');
+            const id = level.compact ? model : row.id;
+            if (raw !== id) {
+              const result = await directory.select({ ...store.getSnapshot().current, model: id });
+              if (!result?.ok) throw new Error('SELECTION_FAILED');
+            }
+            if (!active.signal.aborted) { setLevel({ ...level, current: row }); dismiss?.(); }
+            return true;
+          } catch {
+            if (!active.signal.aborted) { setLevel({ active, failed: true }); reportFailure?.(t('requestFailed')); }
+            return false;
+          } finally { active.saving = false; }
+        };
+
+        const { rows, current } = level;
+        if (field) return h('div', { className: 'ast-picker-body' }, h('style', null, pickerCss),
+          routeChoices(rows, current, field).map(row => {
+            const checked = sameRoute(row, current);
+            return h('button', { type: 'button', role: 'menuitemradio', className: 'ast-picker-row', key: row.id,
+              'aria-checked': checked, autoFocus: checked, disabled, onClick: () => choose(row) },
+            routeCaption(row, field), checked ? '✓' : null);
+          }));
+
+        return h(React.Fragment, null, Menu ? null : h('style', null, pickerCss), routeFields.map(kind => {
+          const key = routeKey(kind);
+          const label = routeTitle(kind, t);
+          const value = routeCaption(current, kind);
+          const choices = routeChoices(rows, current, kind);
+          const blocked = disabled || choices.length < 2;
+          if (Menu) return h(Menu, { key, label, value, disabled: blocked }, choices.map(row =>
+            h(Menu.Item, { key: row.id, label: routeCaption(row, kind), checked: sameRoute(row, current), disabled, onSelect: () => choose(row) })));
+          return h('button', { type: 'button', key, className: 'ast-picker-row', role: 'menuitem', disabled: blocked,
+            'data-model-menu-pane': key, onClick: () => { if (!blocked) openPane({ key, title: label }); } },
+          label, h('span', null, value, blocked ? null : ' ›'));
+        }));
+      };
+    }
+
+    function registerRouteControls(slots, models, RouteControls) {
+      const name = 'conversation.input.model.options';
+      const pane = 'conversation.input.model.pane';
+      const inject = session => ({ directory: models.directoryFor(session) });
+      slots.inject(name, () => slots.register({ name, id: NS, locale: NS, inject }, RouteControls));
+      for (const field of routeFields) slots.inject(pane, () => slots.register({
+        name: pane, key: routeKey(field), locale: NS, inject: session => ({ ...inject(session), field }),
+      }, RouteControls));
+    }
+    // --- src/client/unified-picker.js ---
+    function validSharedPicker(candidate) {
+      return candidate != null && typeof candidate.ModelSelect === 'function' &&
+        typeof candidate.ExtraMenu === 'function' && typeof candidate.config?.composer === 'function';
+    }
+
+    function resolveSharedPickerSync(req) {
+      if (typeof req !== 'function') return undefined;
+      try {
+        const loaded = req('dsh-unified-model');
+        const candidate = validSharedPicker(loaded) ? loaded : loaded?.default;
+        return validSharedPicker(candidate) ? candidate : undefined;
+      } catch {
+        return undefined;
+      }
+    }
+
+    async function loadSharedPicker(req) {
+      const sync = resolveSharedPickerSync(req);
+      if (sync) return sync;
+      if (typeof req?.async !== 'function') return undefined;
+      try {
+        const loaded = await req.async('dsh-unified-model');
+        const candidate = validSharedPicker(loaded) ? loaded : loaded?.default;
+        return validSharedPicker(candidate) ? candidate : undefined;
+      } catch {
+        return undefined;
+      }
+    }
+
+    function attachAstelumeGroups(groups, status) {
+      return (groups ?? []).map(group => {
+        if (group.id !== 'astelume') return group;
+        const models = (group.models ?? []).map(entry => {
+          const legacy = parseAstelumeRouteId(entry.id);
+          const model = legacy?.model ?? entry.id;
+          const rows = status ? routeRows(status, model) : [];
+          if (!rows.length) return entry;
+          const byGroup = new Map();
+          for (const row of rows) {
+            if (!byGroup.has(row.group)) byGroup.set(row.group, { group: row.group, ratio: `${row.ratio}x` });
+          }
+          return { ...entry, groups: [...byGroup.values()] };
+        });
+        return { ...group, models };
+      });
+    }
+
+    function createUnifiedPicker(React) {
+      const h = React.createElement;
+      const RouteControls = createRouteControls(React);
+      return function AstelumeUnifiedPicker({ sessionId, directory, locked, shared, t, reportFailure }) {
+        const { ModelSelect, ExtraMenu } = shared;
+        const store = directory.store;
+        const state = React.useSyncExternalStore(fn => store.subscribe(fn), () => store.getSnapshot());
+        const current = state?.current ?? state?.selection ?? null;
+        const raw = current?.provider === 'astelume' ? current.model : null;
+        const legacy = raw ? parseAstelumeRouteId(raw) : null;
+        const activeModel = legacy?.model ?? raw;
+        const [status, setStatus] = React.useState(null);
+        const [activeGroup, setActiveGroup] = React.useState(null);
+        const [error, setError] = React.useState(null);
+        const [revision, reload] = React.useState(0);
+
+        React.useEffect(() => {
+          const controller = new AbortController();
+          setError(null);
+          request('status', 'GET', undefined, controller.signal).then(next => {
+            if (!controller.signal.aborted) setStatus(next);
+          }).catch(() => { if (!controller.signal.aborted) setError('NETWORK_UNAVAILABLE'); });
+          return () => controller.abort();
+        }, [revision, state?.groups]);
+
+        React.useEffect(() => {
+          setActiveGroup(legacy?.group ?? null);
+          if (!activeModel || !sessionId || legacy) return;
+          const controller = new AbortController();
+          request(`session-route?session=${encodeURIComponent(sessionId)}&model=${encodeURIComponent(activeModel)}`, 'GET', undefined, controller.signal)
+            .then(saved => { if (!controller.signal.aborted) setActiveGroup(saved?.group ?? null); })
+            .catch(() => { if (!controller.signal.aborted) setActiveGroup(null); });
+          return () => controller.abort();
+        }, [sessionId, activeModel, legacy?.group, revision]);
+
+        const catalog = React.useMemo(() => ({
+          groups: attachAstelumeGroups(state?.groups, status),
+          failures: state?.failures,
+        }), [state?.groups, state?.failures, status]);
+
+        const onChange = async next => {
+          if (!next || next.provider !== 'astelume' || !next.group || !sessionId || !status) return true;
+          const parsed = parseAstelumeRouteId(next.model);
+          const model = parsed?.model ?? next.model;
+          const rows = routeRows(status, model);
+          const choices = routeChoices(rows, { model, group: next.group, protocol: parsed?.protocol }, 'group');
+          const target = choices.find(row => row.group === next.group) ?? rows.find(row => row.group === next.group);
+          if (!target) return false;
+          const saved = await request('session-route', 'PUT', {
+            session: sessionId, model: target.model, group: target.group, protocol: target.protocol,
+          });
+          if (!saved || saved.group !== target.group) return false;
+          setActiveGroup(target.group);
+          return true;
+        };
+
+        return h(ModelSelect, {
+          session: sessionId,
+          catalog,
+          value: current && activeGroup ? { ...current, group: activeGroup } : current,
+          showGroup: !activeModel || Boolean(activeGroup),
+          disabled: Boolean(locked || state?.pending),
+          error: error ? t('requestFailed') : null,
+          onReload: () => reload(n => n + 1),
+          onChange,
+          extra: activeModel ? [
+            h(RouteControls, {
+              key: `${sessionId}:${activeModel}`,
+              sessionId,
+              directory,
+              locked: Boolean(locked || state?.pending),
+              t,
+              reportFailure,
+              Menu: ExtraMenu,
+            }),
+          ] : [],
+        });
+      };
+    }
+
+    function registerUnifiedPicker(slots, models, shared, UnifiedPicker) {
+      return slots.inject('conversation.input.model', () => {
+        const release = slots.register({
+          name: 'conversation.input.model',
+          priority: -100,
+          locale: NS,
+          inject: sessionId => ({ directory: models.directoryFor(sessionId), shared }),
+        }, UnifiedPicker);
+        shared.config.composer({ enable: false });
+        return () => {
+          release();
+          shared.config.composer({ enable: true });
+        };
+      });
+    }
     // --- src/client/entry.js ---
     function createPlugin(req) {
+      const React = req('react');
       const AstelumeModelSelect = createModelSelect(req);
+      const RouteControls = createRouteControls(React);
+      const UnifiedPicker = createUnifiedPicker(React);
       return {
         inject: ['slots', 'locale'],
         apply(ctx) {
           ctx.effect(() => ctx.locale.register(NS, dictionaries), 'dsh-astelume locale');
+          const hasSettingsSection = typeof ctx.slots.spec === 'function' && Boolean(ctx.slots.spec('settings.section'));
+          if (hasSettingsSection) {
+            const label = () => (typeof ctx.locale.bind === 'function' ? ctx.locale.bind(NS)('title') : 'Astelume');
+            ctx.slots.inject('settings.section', () =>
+              ctx.slots.register({ name: 'settings.section', id: 'astelume', order: -5, label, locale: NS }, Page));
+          }
           ctx.slots.inject('plugins.bundle.config', () =>
             ctx.slots.register({ name: 'plugins.bundle.config', key: NS, locale: NS }, Page));
 
@@ -1085,23 +1540,54 @@ window.__ModuleLoader__.load({
             ctx.inject(['slots', 'modelDirectories', 'sessions'], scope => {
               const models = scope.modelDirectories;
               const sessions = scope.sessions;
-              scope.slots.inject('conversation.input.model', () => scope.slots.register({
-                name: 'conversation.input.model',
-                priority: -5,
-                locale: NS,
-                children: { 'conversation.input.model.label': { kind: 'single', scope: 'session', inline: true } },
-                inject: sessionId => {
-                  const directory = models.directoryFor(sessionId);
-                  const available = sessions.subagentAddress(sessionId) === void 0;
-                  return {
-                    available,
-                    directory: directory.store,
-                    load: () => { if (available) directory.load().catch(() => {}); },
-                    resolveText: text => ctx.locale.resolveText(text),
-                    select: selection => available ? directory.select(selection) : Promise.resolve(void 0),
-                  };
-                },
-              }, AstelumeModelSelect));
+              const mountFallback = () => {
+                const hasNativeSlots = typeof scope.slots.spec === 'function' &&
+                  Boolean(scope.slots.spec('conversation.input.model.options')) &&
+                  Boolean(scope.slots.spec('conversation.input.model.pane'));
+                if (hasNativeSlots) {
+                  registerRouteControls(scope.slots, models, RouteControls);
+                  return undefined;
+                }
+                const declareLabel = typeof scope.slots.spec !== 'function' || !scope.slots.spec('conversation.input.model.label');
+                return scope.slots.inject('conversation.input.model', () => scope.slots.register({
+                  name: 'conversation.input.model',
+                  priority: -5,
+                  locale: NS,
+                  ...(declareLabel ? { children: { 'conversation.input.model.label': { kind: 'single', scope: 'session', inline: true } } } : {}),
+                  inject: sessionId => {
+                    const directory = models.directoryFor(sessionId);
+                    const available = sessions.subagentAddress(sessionId) === void 0;
+                    return {
+                      available,
+                      directory: directory.store,
+                      load: () => { if (available) directory.load().catch(() => {}); },
+                      resolveText: text => ctx.locale.resolveText(text),
+                      select: selection => available ? directory.select(selection) : Promise.resolve(void 0),
+                    };
+                  },
+                }, AstelumeModelSelect));
+              };
+
+              const syncShared = resolveSharedPickerSync(req);
+              if (syncShared) {
+                registerUnifiedPicker(scope.slots, models, syncShared, UnifiedPicker);
+                return;
+              }
+              if (typeof req?.async === 'function') {
+                let disposed = false;
+                let release;
+                scope.effect?.(() => () => { disposed = true; release?.(); release = undefined; }, 'dsh-astelume picker');
+                loadSharedPicker(req).then(shared => {
+                  if (disposed) return;
+                  release = shared
+                    ? registerUnifiedPicker(scope.slots, models, shared, UnifiedPicker)
+                    : mountFallback();
+                }).catch(() => {
+                  if (!disposed) release = mountFallback();
+                });
+                return;
+              }
+              mountFallback();
             });
           }
         },

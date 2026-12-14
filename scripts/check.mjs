@@ -12,6 +12,7 @@ const files = [
   'client.js',
   ...listJs('../src/').map(name => `src/${name}`),
   ...listJs('../src/client/').map(name => `src/client/${name}`),
+  ...listJs('../src/dsh-go/').map(name => `src/dsh-go/${name}`),
   ...listJs('../scripts/').map(name => `scripts/${name}`),
   ...listJs('../test/').map(name => `test/${name}`),
 ];

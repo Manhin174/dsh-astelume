@@ -1,6 +1,21 @@
 {
   "name": "dsh-astelume",
-  "version": "0.2.0",
+  "version": "0.3.0",
+  "publishConfig": { "access": "public" },
+  "repository": { "type": "git", "url": "git+https://github.com/Manhin174/dsh-astelume.git" },
+  "dshGo": {
+    "v": 1, "icon": "wallet", "title": { "zh": "Astelume 星光", "en": "Astelume" },
+    "contributes": {
+      "panels": [
+        { "id": "account", "title": { "zh": "账号与用量", "en": "Account and usage" }, "icon": "wallet", "placement": ["plugin", "chat.panel"], "presentation": "sheet" },
+        { "id": "models", "title": { "zh": "模型与分组", "en": "Models and groups" }, "icon": "model", "placement": ["chat.panel"], "presentation": "sheet" }
+      ],
+      "composer.tools": [
+        { "id": "open-account", "label": { "zh": "额度", "en": "Credit" }, "icon": "wallet", "panel": "account" },
+        { "id": "open-models", "label": { "zh": "模型", "en": "Models" }, "icon": "model", "panel": "models" }
+      ]
+    }
+  },
   "description": "Independent Astelume provider for DSH with scoped device authorization, multi-level model picker, vision input, image tools, and versioned routing preferences",
   "type": "module",
   "license": "MIT",
@@ -25,6 +40,8 @@
       "immediately": true,
       "inject": [
         "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-settings",
         "@deepseek-ai/dsh-client-ui-plugin-manager",
         "@deepseek-ai/dsh-client-ui-conversation",
         "@deepseek-ai/dsh-client-ui-model-selection"
@@ -32,11 +49,17 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-credentials": "^0.2.2-rc.1",
-    "@deepseek-ai/dsh-llm": "^0.2.2-rc.1"
+    "@deepseek-ai/dsh-credentials": "^0.2.2-rc.1 || ^0.3.0-alpha.1",
+    "@deepseek-ai/dsh-llm": "^0.2.2-rc.1 || ^0.3.0-alpha.1",
+    "@deepseek-ai/dsh-host-webserver": "^0.2.2-rc.1 || ^0.3.0-alpha.1",
+    "@deepseek-ai/dsh-tools": "^0.2.2-rc.1 || ^0.3.0-alpha.1",
+    "dsh-unified-model": "^0.7.0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh-credentials": { "optional": true },
-    "@deepseek-ai/dsh-llm": { "optional": true }
+    "@deepseek-ai/dsh-llm": { "optional": true },
+    "@deepseek-ai/dsh-host-webserver": { "optional": true },
+    "@deepseek-ai/dsh-tools": { "optional": true },
+    "dsh-unified-model": { "optional": true }
   }
 }

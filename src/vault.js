@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { PATHS, PluginError, text, object, unwrap, ensure } from './contract.js';
+import { BASE_URL, PATHS, PluginError, text, object, unwrap, ensure, normalizeBaseUrl, stringList } from './contract.js';
 
 const LOCAL_RESET_TTL = 5 * 60 * 1000;
 // Observations may advance evidence, never erase a known result. Success labels
@@ -11,17 +11,90 @@ const IMAGE_TRANSITIONS = Object.freeze({
   RUNNING: ['RUNNING', 'COMPLETED', 'SUCCESS', 'FAILED'],
   COMPLETED: ['COMPLETED', 'SUCCESS'], SUCCESS: ['SUCCESS', 'COMPLETED'], FAILED: ['FAILED'], NOT_SUBMITTED: ['NOT_SUBMITTED'],
 });
-const identity = grant => createHash('sha256').update(JSON.stringify([grant.api_key, grant.device_id])).digest('hex');
+export const identity = grant => createHash('sha256').update(JSON.stringify([
+  grant.api_key, grant.device_id, grant.mode ?? 'device', grant.base_url ?? BASE_URL,
+])).digest('hex');
 
-// Only this module touches a credentials record. No env fallback or file access.
+function validateKey(value) {
+  const key = typeof value === 'string' ? value.trim() : '';
+  ensure(text(key, 8192) && /^[\x21-\x7e]+$/.test(key) && !/^sk-dsh_/i.test(key), 'INVALID_API_KEY');
+  return key;
+}
+
+// Use the host's grant envelope for structured data on both DSH generations.
+// Environment secrets are resolved only for the official origin, never stored.
 export class Vault {
-  constructor(credentials, recordKey, clock = () => Date.now()) {
+  constructor(credentials, recordKey, clock = () => Date.now(), envKey = () => undefined) {
+    this.envKey = envKey;
     this.credentials = credentials; this.recordKey = recordKey; this.clock = clock;
     this.localResetConfirmation = null; this.mutating = Promise.resolve();
   }
-  async record() {
+  async payload() {
     const r = await this.credentials.readRecord(this.recordKey);
-    return r?.kind === 'grant' && object(r.payload) && text(r.payload.api_key, 8192) ? r.payload : undefined;
+    if (!r) return {};
+    ensure(r.kind === 'grant' && object(r.payload), 'INVALID_LOCAL_RECORD');
+    return r.payload;
+  }
+  async record() {
+    const data = await this.payload();
+    const base = normalizeBaseUrl(data.base_url ?? BASE_URL);
+    if (text(data.api_key, 8192)) return data;
+    if (base !== BASE_URL) return undefined;
+    const env = await this.envKey();
+    if (!env) return undefined;
+    return { ...data, mode: 'env', api_key: validateKey(env), base_url: BASE_URL };
+  }
+  async authMode() {
+    const local = await this.record();
+    return local ? local.mode ?? 'device' : null;
+  }
+  async baseUrl() { return normalizeBaseUrl((await this.payload()).base_url ?? BASE_URL); }
+  async readPrefs() { return (await this.payload()).prefs ?? {}; }
+  setEndpoint(raw) {
+    return this.mutate(async () => {
+      const base_url = normalizeBaseUrl(raw);
+      if (await this.configured()) throw new PluginError('DISCONNECT_BEFORE_ENDPOINT_CHANGE', 409);
+      await this.credentials.modifyRecord(this.recordKey, async current => {
+        if (current?.payload?.api_key) throw new PluginError('DISCONNECT_BEFORE_ENDPOINT_CHANGE', 409);
+        return { kind: 'grant', payload: { base_url } };
+      });
+    });
+  }
+  storeApiKey(raw, endpoint) {
+    return this.mutate(async () => {
+      const api_key = validateKey(raw);
+      if (await this.configured()) throw new PluginError('ALREADY_CONNECTED', 409);
+      const base_url = await this.baseUrl();
+      if (base_url !== normalizeBaseUrl(endpoint)) throw new PluginError('CONNECTION_CHANGED', 409);
+      await this.credentials.modifyRecord(this.recordKey, async current => {
+        if (current?.payload?.api_key || (current?.payload?.base_url ?? BASE_URL) !== base_url) throw new PluginError('CONNECTION_CHANGED', 409);
+        return { kind: 'grant', payload: { mode: 'api_key', api_key, base_url } };
+      });
+    });
+  }
+  clearApiKey() {
+    return this.mutate(async () => {
+      if (await this.authMode() !== 'api_key') throw new PluginError('API_KEY_CONNECTION_REQUIRED', 409);
+      await this.credentials.deleteRecord(this.recordKey);
+    });
+  }
+  savePrefs(patch, expected) {
+    return this.mutate(async () => {
+      await this.boundKey(expected);
+      const clean = {};
+      for (const field of ['enabled_models', 'image_models']) {
+        if (Object.hasOwn(patch, field)) clean[field] = patch[field] === null ? null : stringList(patch[field], 1000);
+      }
+      await this.credentials.modifyRecord(this.recordKey, async r => {
+        const data = r?.payload ?? {};
+        if (expected.mode === 'env' ? data.api_key || (data.base_url ?? BASE_URL) !== BASE_URL : identity(data) !== identity(expected)) {
+          throw new PluginError('CONNECTION_CHANGED', 409);
+        }
+        const prefs = { ...data.prefs, ...clean, version: (data.prefs?.version ?? 0) + 1 };
+        return { kind: 'grant', payload: { ...data, prefs } };
+      });
+      return this.readPrefs();
+    });
   }
   async key() { const r = await this.record(); if (!r) throw new PluginError('NOT_CONNECTED', 401); return r.api_key; }
   async boundKey(expected) {
@@ -42,11 +115,15 @@ export class Vault {
     this.mutating = result.catch(() => {});
     return result;
   }
-  async store(api_key, device_id) {
+  async store(api_key, device_id, endpoint) {
     if (!text(api_key, 8192) || !Number.isSafeInteger(device_id) || device_id <= 0) throw new PluginError('INVALID_GRANT', 502);
     return this.mutate(async () => {
       this.localResetConfirmation = null;
-      await this.credentials.modifyRecord(this.recordKey, async () => ({ kind: 'grant', payload: { api_key, device_id } }));
+      const base_url = normalizeBaseUrl(endpoint ?? BASE_URL);
+      await this.credentials.modifyRecord(this.recordKey, async current => {
+        if (endpoint && (current?.payload?.api_key || (current?.payload?.base_url ?? BASE_URL) !== base_url)) throw new PluginError('CONNECTION_CHANGED', 409);
+        return { kind: 'grant', payload: { api_key, device_id, base_url } };
+      });
     });
   }
   reserveImageAttempt(attempt_id, request_hash, expected, intent_hash) {
@@ -103,10 +180,11 @@ export class Vault {
       this.localResetConfirmation = null;
       const current = await this.record();
       if (!current) throw new PluginError('NOT_CONNECTED', 401);
+      if (current.mode) throw new PluginError('DEVICE_REQUIRED', 403);
       if (!api || typeof api.request !== 'function') throw new PluginError('REVOKE_UNKNOWN', 503);
       let response;
       try {
-        response = await api.request(PATHS.revoke, { method: 'POST', body: {}, signal: undefined });
+        response = await api.request(PATHS.revoke, { method: 'POST', body: {}, signal: undefined, expected: current });
       } catch (error) {
         // Unknown server outcome is dangerous: retain the credential for retry.
         throw new PluginError(error instanceof PluginError ? error.code : 'REVOKE_UNKNOWN', error?.status ?? 503);
@@ -124,6 +202,7 @@ export class Vault {
     return this.mutate(async () => {
       const current = await this.record();
       if (!current) throw new PluginError('NOT_CONNECTED', 401);
+      if (current.mode) throw new PluginError('DEVICE_REQUIRED', 403);
       const confirmation = randomBytes(24).toString('base64url');
       const expires_at = this.clock() + LOCAL_RESET_TTL;
       this.localResetConfirmation = { confirmation, expires_at, identity: identity(current) };

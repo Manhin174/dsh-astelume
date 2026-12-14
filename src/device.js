@@ -1,5 +1,5 @@
 import { randomBytes, createHash } from 'node:crypto';
-import { PATHS, SCOPES, PluginError, ensure, text, safeSiteLink } from './contract.js';
+import { BASE_URL, DEFAULT_SCOPES, PATHS, SCOPES, PluginError, ensure, text, safeSiteLink } from './contract.js';
 
 export class DeviceFlow {
   constructor(api, vault, changed = () => {}, clock = () => Date.now()) {
@@ -8,10 +8,11 @@ export class DeviceFlow {
   }
   view() {
     const p = this.pending;
-    return p ? { user_code: p.user_code, verification_uri: p.verification_uri, expires_at: p.expires_at, interval: p.interval, status: p.status,
-      ...(p.requested_scopes ? { requested_scopes: p.requested_scopes } : {}) } : null;
+    return p ? { user_code: p.user_code, verification_uri_complete: p.verification_uri_complete, verification_uri: p.verification_uri, expires_at: p.expires_at, interval: p.interval, status: p.status,
+      ...(p.requested_scopes ? { requested_scopes: p.requested_scopes } : {}),
+      ...(p.last_error ? { last_error: p.last_error, consecutive_failures: p.consecutive_failures ?? 1 } : {}) } : null;
   }
-  start(device_name = 'DSH Astelume', scopes) {
+  start(device_name = 'DSH Astelume', scopes = DEFAULT_SCOPES) {
     if (this.starting) return this.starting;
     if (this.pending) return Promise.resolve(this.view());
     const attempt = this.startOnce(device_name, scopes);
@@ -29,14 +30,19 @@ export class DeviceFlow {
     const client_nonce = randomBytes(24).toString('base64url');
     const controller = new AbortController(); this.startController = controller;
     try {
-      const result = await this.api.keyRequest(PATHS.start, { device_name, code_challenge, client_nonce, ...(scopes !== undefined ? { scopes } : {}) }, controller.signal);
+      const base = this.vault.baseUrl ? await this.vault.baseUrl() : BASE_URL;
+      controller.signal.throwIfAborted();
+      const result = await this.api.keyRequest(PATHS.start, { device_name, code_challenge, client_nonce, scopes }, controller.signal, base);
       if (generation !== this.generation) throw new PluginError('CANCELLED', 499);
       ensure(text(result.device_code, 2048) && text(result.user_code, 80), 'INVALID_DEVICE_RESPONSE');
       ensure(Number.isInteger(result.expires_in) && result.expires_in > 0 && result.expires_in <= 3600, 'INVALID_DEVICE_EXPIRY');
       ensure(Number.isInteger(result.interval) && result.interval >= 1 && result.interval <= 300, 'INVALID_POLL_INTERVAL');
-      const verification_uri = safeSiteLink(result.verification_uri, null);
-      ensure(verification_uri, 'INVALID_VERIFICATION_URI');
-      this.pending = { device_code: result.device_code, code_verifier, user_code: result.user_code, verification_uri,
+      const verification_uri = safeSiteLink(result.verification_uri, null, base);
+      ensure(verification_uri === `${base}/dsh/authorize` && /^[A-Za-z0-9-]+$/.test(result.user_code), 'INVALID_VERIFICATION_URI');
+      const complete = `${verification_uri}?user_code=${encodeURIComponent(result.user_code)}`;
+      const verification_uri_complete = result.verification_uri_complete ?? complete;
+      ensure(verification_uri_complete === complete, 'INVALID_VERIFICATION_URI');
+      this.pending = { base, verification_uri_complete, device_code: result.device_code, code_verifier, user_code: result.user_code, verification_uri,
         expires_at: this.clock() + result.expires_in * 1000, interval: result.interval, status: 'pending', next: this.clock() + result.interval * 1000,
         ...(scopes !== undefined ? { requested_scopes: [...scopes] } : {}) };
       this.failure = null; this.schedule(); return this.view();
@@ -65,21 +71,35 @@ export class DeviceFlow {
     const controller = new AbortController(); this.pollController = controller;
     try {
       // Poll accepts exactly these two fields; the nonce is unique to start.
-      const r = await this.api.keyRequest(PATHS.poll, { device_code: p.device_code, code_verifier: p.code_verifier }, controller.signal);
+      const r = await this.api.keyRequest(PATHS.poll, { device_code: p.device_code, code_verifier: p.code_verifier }, controller.signal, p.base);
       if (generation !== this.generation) return;
       if (r.status === 'pending' || r.status === 'slowdown') {
         if (r.interval !== undefined) ensure(Number.isInteger(r.interval) && r.interval >= 1 && r.interval <= 300, 'INVALID_POLL_INTERVAL');
         p.interval = Math.max(p.interval, r.interval ?? Math.min(300, r.status === 'slowdown' ? p.interval + 5 : p.interval));
-        p.status = r.status; p.next = this.clock() + p.interval * 1000; this.schedule(); return;
+        p.status = r.status; delete p.last_error; p.consecutive_failures = 0; p.next = this.clock() + p.interval * 1000; this.schedule(); return;
       }
       if (r.status !== 'approved') throw new PluginError(r.status === 'expired' ? 'DEVICE_EXPIRED' : r.status === 'denied' ? 'DEVICE_DENIED' : 'INVALID_POLL_RESPONSE', 502);
       // Redemption is single-use. Network/storage unknowns are never replayed.
       clearTimeout(this.timer); this.pending = null;
-      await this.vault.store(r.api_key, r.device_id);
+      await this.vault.store(r.api_key, r.device_id, ...(p.base ? [p.base] : []));
       await this.changed();
     } catch (error) {
       if (generation !== this.generation) return;
-      this.failure = error instanceof PluginError ? error.code : 'CREDENTIAL_STORE_FAILED';
+      const code = error instanceof PluginError ? error.code : 'CREDENTIAL_STORE_FAILED';
+      const transient = this.pending === p && (!(error instanceof PluginError) ||
+        code === 'NETWORK_UNAVAILABLE' || code === 'RATE_LIMIT' || code === 'UPSTREAM_FAILURE' ||
+        error.status === 408 || error.status === 429 || (error.status >= 500 && error.status < 600));
+      if (transient) {
+        p.consecutive_failures = (p.consecutive_failures ?? 0) + 1;
+        p.last_error = error instanceof PluginError ? code : 'NETWORK_UNAVAILABLE';
+        const factor = p.consecutive_failures <= 1 ? 1 : p.consecutive_failures === 2 ? 2 : 3;
+        const backoffMs = Math.min(15000, Math.max(p.interval, 2) * 1000 * factor);
+        p.next = Math.min(p.expires_at, this.clock() + backoffMs);
+        this.failure = null;
+        this.schedule();
+        return;
+      }
+      this.failure = code;
       this.pending = null; clearTimeout(this.timer);
     } finally { if (this.pollController === controller) this.pollController = null; }
   }

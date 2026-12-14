@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { BASE_URL, PREFIX, PluginError, object, preferences, safeSiteLink } from './contract.js';
+import { readUsage } from './usage.js';
 
-export function openSite(address) {
-  if (safeSiteLink(address, null) !== address) throw new PluginError('INVALID_SITE_LINK');
+export function openSite(address, base = BASE_URL) {
+  if (safeSiteLink(address, null, base) !== address) throw new PluginError('INVALID_SITE_LINK');
   const command = process.platform === 'win32' ? ['rundll32.exe', 'url.dll,FileProtocolHandler']
     : process.platform === 'darwin' ? ['open'] : ['xdg-open'];
   return new Promise((resolve, reject) => {
@@ -12,9 +13,29 @@ export function openSite(address) {
     child.once('spawn', () => { child.unref(); resolve({ opened: true }); });
   });
 }
-export function actions({ api, vault, device, state, images, onConnection, lifetime }) {
-  const status = async () => ({ connected: await vault.configured(), pending: device.view(), failure: device.failure,
+export function actions({ api, vault, device, state, images, onConnection, lifetime, openBrowser = openSite, adapter }) {
+  const status = async () => ({ connected: await vault.configured(), auth_mode: await vault.authMode(),
+    base_url: await vault.baseUrl(), compact_catalog: Boolean(adapter?.compact), pending: device.view(), failure: device.failure,
     ...state.view(), image_attempts: await vault.imageAttempts() });
+  const launch = async () => {
+    const p = device.view();
+    if (!p) throw new PluginError('NO_PENDING_AUTHORIZATION', 409);
+    return openBrowser(p.verification_uri_complete, await vault.baseUrl());
+  };
+  const changeConnection = async operation => {
+    if (device.starting || device.pending || device.polling) throw new PluginError('AUTHORIZATION_IN_PROGRESS', 409);
+    invalidateReview();
+    await operation();
+    state.clear(); await onConnection(); await state.refresh(lifetime);
+    return status();
+  };
+  const sessionChoice = async (body, save) => {
+    const { catalog, config } = await state.refresh(lifetime);
+    if (!config || (config.config.enabled_models !== null && !config.config.enabled_models.includes(body.model))) throw new PluginError('MODEL_NOT_WHITELISTED', 403);
+    if (save) return state.sessionPrefs.save(catalog, body);
+    const { model, group, protocol } = state.sessionPrefs.resolve(catalog, body.model, body.session, config.config.selection);
+    return { model, group, protocol };
+  };
   let imageReview = null;
   let reviewGeneration = 0;
   const invalidateReview = () => { imageReview = null; return ++reviewGeneration; };
@@ -23,16 +44,26 @@ export function actions({ api, vault, device, state, images, onConnection, lifet
     refresh: async (_body, signal) => { await state.refresh(signal ?? lifetime); return status(); },
     start: async body => {
       if (await vault.configured()) throw new PluginError('ALREADY_CONNECTED', 409);
-      await device.start('DSH Astelume', body?.scopes); return status();
+      const pending = await device.start('DSH Astelume', body?.scopes);
+      let browser_opened = false;
+      if (body?.openBrowser !== false && pending) {
+        try { browser_opened = (await launch())?.opened === true; } catch { /* Remote host: copy the verified link instead. */ }
+      }
+      return { ...await status(), browser_opened };
     },
     cancel: async () => { device.cancel(); return status(); },
-    open: async () => {
-      const p = device.view(); if (!p) throw new PluginError('NO_PENDING_AUTHORIZATION', 409);
-      return openSite(p.verification_uri);
-    },
-    recharge: async () => openSite(state.account?.recharge_url ?? `${BASE_URL}/wallet`),
-    invitations: async () => openSite(state.account?.invite_url ?? `${BASE_URL}/wallet`),
-    site: async () => openSite(BASE_URL),
+    open: launch,
+    recharge: async () => { const base = await vault.baseUrl(); return openBrowser(state.account?.recharge_url ?? `${base}/wallet`, base); },
+    invitations: async () => { const base = await vault.baseUrl(); return openBrowser(state.account?.invite_url ?? `${base}/wallet`, base); },
+    site: async () => { const base = await vault.baseUrl(); return openBrowser(`${base}/`, base); },
+    usage: body => readUsage(api, vault, body?.range, lifetime),
+    endpoint: body => changeConnection(() => vault.setEndpoint(body.base_url)),
+    apiKey: body => changeConnection(() => vault.storeApiKey(body.api_key, body.base_url)),
+    clearApiKey: () => changeConnection(() => vault.clearApiKey()),
+    whitelist: async body => { await state.saveWhitelist(body, lifetime); return status(); },
+    imageSettings: async body => { await state.refresh(lifetime); await state.saveImageSettings(body, lifetime); return status(); },
+    sessionRoute: body => sessionChoice(body, false),
+    saveSessionRoute: body => sessionChoice(body, true),
     forget: async () => {
       invalidateReview(); device.cancel();
       const revoke = await vault.forget(api);
@@ -109,27 +140,38 @@ async function readBody(req) {
   try { const result = JSON.parse(Buffer.concat(chunks).toString('utf8')); if (!object(result)) throw new Error(); return result; }
   catch { throw new PluginError('INVALID_JSON'); }
 }
+export function hasNativeWebAuth(server) {
+  return typeof server?.authorize === 'function' && typeof server.authPolicy === 'function';
+}
 export function registerRoutes(ctx, operations) {
   const server = ctx.get('webServer'); const connection = ctx.get('connection');
   const routes = { status: ['GET', 'status'], refresh: ['POST', 'refresh'], start: ['POST', 'start'], cancel: ['POST', 'cancel'],
     open: ['POST', 'open'], recharge: ['POST', 'recharge'], invitations: ['POST', 'invitations'], site: ['POST', 'site'], forget: ['POST', 'forget'],
     'local-reset/prepare': ['POST', 'localResetPrepare'], 'local-reset/cancel': ['POST', 'localResetCancel'],
     'local-reset/confirm': ['POST', 'localResetConfirm'], config: ['PUT', 'config'], 'routing-proposal': ['POST', 'routingProposal'], routing: ['PUT', 'routing'],
+    usage: ['GET', 'usage'], whitelist: ['PUT', 'whitelist'], endpoint: ['PUT', 'endpoint'],
+    'image-settings': ['PUT', 'imageSettings'], 'api-key': ['PUT', 'apiKey', { DELETE: 'clearApiKey' }],
+    'session-route': ['GET', 'sessionRoute', { PUT: 'saveSessionRoute' }],
     'image-enable/prepare': ['POST', 'imageEnablePrepare'], 'image-enable/cancel': ['POST', 'imageEnableCancel'] };
-  for (const [path, [method, action]] of Object.entries(routes)) ctx.effect(() => server.register({
-    kind: 'exact', path: `${PREFIX}/${path}`,
+  const native = hasNativeWebAuth(server);
+  for (const [path, [method, action, other = {}]] of Object.entries(routes)) ctx.effect(() => server.register({
+    kind: 'exact', path: `${PREFIX}/${path}`, auth: 'required',
     handler: async (req, res) => {
       try {
-        // Same DSH browser admission seam used by the inspected package; absence denies.
-        if (typeof connection?.requestRejection !== 'function') throw new PluginError('HOST_AUTH_UNAVAILABLE', 503);
-        const rejected = connection.requestRejection(req);
-        if (rejected !== undefined) throw new PluginError('HOST_ACCESS_DENIED', rejected);
-        const origin = server.getOrigin();
-        if (req.headers.host !== new URL(origin).host || (req.headers.origin && req.headers.origin !== origin)) throw new PluginError('ORIGIN_REJECTED', 403);
-        if (req.method !== method) { res.setHeader('allow', method); throw new PluginError('METHOD_NOT_ALLOWED', 405); }
-        if (method !== 'GET' && req.headers['x-astelume-action'] !== '1') throw new PluginError('ACTION_HEADER_REQUIRED', 403);
-        const body = method === 'GET' ? {} : await readBody(req);
-        sendJson(res, 200, await operations[action](body));
+        const legacy = typeof connection?.requestRejection === 'function';
+        if (!legacy && !native) throw new PluginError('HOST_AUTH_UNAVAILABLE', 503);
+        if (legacy) {
+          const rejected = connection.requestRejection(req);
+          if (rejected !== undefined) throw new PluginError('HOST_ACCESS_DENIED', rejected);
+        }
+        const origin = server.getOrigin?.();
+        if (legacy && (!origin || req.headers.host !== new URL(origin).host)) throw new PluginError('ORIGIN_REJECTED', 403);
+        if (origin && req.headers.origin && req.headers.origin !== origin) throw new PluginError('ORIGIN_REJECTED', 403);
+        const selected = req.method === method ? action : Object.hasOwn(other, req.method) ? other[req.method] : null;
+        if (!selected) { res.setHeader('allow', [method, ...Object.keys(other)].join(', ')); throw new PluginError('METHOD_NOT_ALLOWED', 405); }
+        if (req.method !== 'GET' && req.headers['x-astelume-action'] !== '1') throw new PluginError('ACTION_HEADER_REQUIRED', 403);
+        const body = req.method === 'GET' ? Object.fromEntries(new URL(req.url ?? '/', 'http://localhost').searchParams) : await readBody(req);
+        sendJson(res, 200, await operations[selected](body));
       } catch (error) {
         sendJson(res, error instanceof PluginError ? error.status : 500, { error: error instanceof PluginError ? error.code : 'HOST_OPERATION_FAILED' });
       }

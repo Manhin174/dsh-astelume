@@ -12,6 +12,13 @@ function savedReasoning(row, selection) {
     row.reasoning.includes(selection.reasoning) ? selection.reasoning : undefined;
 }
 
+function reasoningInfo(row, selection) {
+  if (!row.reasoning.length) return {};
+  const defaultEffort = savedReasoning(row, selection);
+  return { reasoning: { efforts: row.reasoning.map(id => ({ id, name: id })),
+    ...(defaultEffort !== undefined ? { defaultEffort } : {}) } };
+}
+
 function redactErrorText(text, activeKey) {
   let clean = String(text ?? '').replace(/[\r\n\t]+/g, ' ').trim();
   if (activeKey) clean = clean.split(activeKey).join('[REDACTED]');
@@ -74,10 +81,13 @@ export function adapterClass({ LlmAdapter, LlmError, attributionHeaders }) {
       await this.state.refresh();
       if (!this.state.config || Object.keys(this.state.errors).some(k => ['routing', 'catalog', 'config'].includes(k))) return [];
       const enabled = this.state.config.config.enabled_models;
-      return effectiveCatalog(this.state.catalog, this.state.routing).filter(r => enabled === null || enabled.includes(r.model))
-        .map(r => ({
-          provider: PROVIDER, id: r.id, name: `${r.model} · ${r.group} · ${r.protocol}`,
+      const rows = effectiveCatalog(this.state.catalog, this.state.routing).filter(r => enabled === null || enabled.includes(r.model));
+      const visible = this.compact ? [...new Map(rows.map(row => [row.model, row])).keys()].map(name =>
+        this.state.sessionPrefs.resolve(rows, name, undefined, this.state.config.config.selection)) : rows;
+      return visible.map(r => ({
+          provider: PROVIDER, id: this.compact ? r.model : r.id, name: this.compact ? r.model : `${r.model} · ${r.group} · ${r.protocol}`,
           inputModalities: r.input_modalities ?? ['text'],
+          ...reasoningInfo(r, this.state.config.config.selection),
           badge: { text: r.ratio !== null ? `${r.group} · ${r.ratio}x` : r.group, tone: 'neutral' },
         }));
     }
@@ -85,12 +95,10 @@ export function adapterClass({ LlmAdapter, LlmError, attributionHeaders }) {
       if (provider !== PROVIDER) throw new PluginError('WRONG_PROVIDER');
       let selection;
       const row = await this.state.routeFor(id, signal, config => { selection = config.selection; });
-      const defaultEffort = savedReasoning(row, selection);
       return { provider: PROVIDER, id, name: `${row.model} · ${row.group}`, inputModalities: row.input_modalities ?? ['text'],
         ...(row.context_window ? { context: { contextWindow: row.context_window } } : {}),
         ...(row.max_tokens ? { defaultMaxTokens: row.max_tokens } : {}),
-        ...(row.reasoning.length ? { reasoning: { efforts: row.reasoning.map(id => ({ id, name: id })),
-          ...(defaultEffort !== undefined ? { defaultEffort } : {}) } } : {}) };
+        ...reasoningInfo(row, selection) };
     }
     async resolveRequestImages(messages, signal) {
       const refs = new Map();
@@ -121,7 +129,7 @@ export function adapterClass({ LlmAdapter, LlmError, attributionHeaders }) {
         if (options.provider !== PROVIDER) throw new PluginError('WRONG_PROVIDER');
         let selection, grant;
         const row = await this.state.routeFor(options.model, options.signal,
-          config => { selection = config.selection; }, admitted => { grant = admitted; });
+          config => { selection = config.selection; }, admitted => { grant = admitted; }, options.sessionId);
         const reasoningEffort = options.reasoningEffort === undefined ? savedReasoning(row, selection) : options.reasoningEffort;
         if (reasoningEffort !== undefined && !row.reasoning.includes(reasoningEffort)) throw new PluginError('REASONING_NOT_DECLARED');
         const allowImage = Array.isArray(row.input_modalities) && row.input_modalities.includes('image');
@@ -133,11 +141,12 @@ export function adapterClass({ LlmAdapter, LlmError, attributionHeaders }) {
         const path = PROTOCOLS[row.protocol].replace('{model}', encodeURIComponent(row.model));
         const headers = { ...attributionHeaders(), 'content-type': 'application/json', accept: 'text/event-stream', authorization: `Bearer ${key}`,
           'X-Astelume-Group': row.group };
+        if (options.sessionId && /^[\x21-\x7e]{1,512}$/.test(options.sessionId)) headers['X-Session-Id'] = String(options.sessionId);
         if (row.protocol === 'anthropic') { headers['x-api-key'] = key; headers['anthropic-version'] = '2023-06-01'; }
         if (row.protocol === 'gemini') headers['x-goog-api-key'] = key;
         const signal = options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(300000)]) : AbortSignal.timeout(300000);
         signal.throwIfAborted();
-        const response = await this.fetcher(BASE_URL + path, { method: 'POST', headers, body: JSON.stringify(body), signal, credentials: 'omit', redirect: 'error' });
+        const response = await this.fetcher((grant?.base_url ?? BASE_URL) + path, { method: 'POST', headers, body: JSON.stringify(body), signal, credentials: 'omit', redirect: 'error' });
         if (!response.ok) {
           if (response.status === 401 || response.status === 403) this.state.invalidateRouteCache?.();
           const { detail } = await readErrorSummary(response, key);

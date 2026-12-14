@@ -1,10 +1,21 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { identity as grantIdentity } from './vault.js';
+import { SessionPreferences } from './session-preference.js';
 import { PATHS, PluginError, configDocument, preferences, publicAccount, deviceStatus, routingDocument, routingPolicy, version } from './contract.js';
 import { catalogFromCatalog, effectiveCatalog, validateSelection } from './catalog.js';
 import { imageCatalog } from './media.js';
 import { isEmptyTextCatalogError } from './http.js';
 
-const grantIdentity = grant => createHash('sha256').update(JSON.stringify([grant.api_key, grant.device_id])).digest('hex');
+// Public pricing alone must never admit a model missing from this key's directory.
+async function directSnapshot(api, local, signal) {
+  const [models, pricing] = await Promise.all([api.bearerModels(signal, local), api.publicPricing(signal, local)]);
+  if (!Array.isArray(models?.data) || models.success === false) throw new PluginError('INVALID_CATALOG', 502);
+  const allowed = new Set(models.data.map(item => item?.id).filter(id => typeof id === 'string'));
+  const rows = catalogFromCatalog(pricing).filter(row => allowed.has(row.model));
+  const document = { version: 0, policy: null, legacy: true };
+  const config = { version: local.prefs?.version ?? 0, config: preferences({ enabled_models: local.prefs?.enabled_models ?? null, selection: null, image_generation: false }) };
+  return { rows, config, document };
+}
 
 export class AstelumeState {
   constructor(api, vault, changed = () => {}, { routeCacheTtlMs = 30_000, clock = () => Date.now() } = {}) {
@@ -15,11 +26,14 @@ export class AstelumeState {
     this.errors = {}; this.updated = null; this.refreshing = null; this.writing = false; this.epoch = 0;
     this.credentialIdentity = this.preferenceGrant = this.preferenceConnection = null;
     this.imageReviewEpoch = 0;
+    this.sessionPrefs = new SessionPreferences(); this.imageModels = null;
     this.routeCache = null; this.routeFetch = null;
   }
   invalidateRouteCache() { this.routeCache = null; }
   clear() {
     ++this.epoch; ++this.imageReviewEpoch;
+    this.sessionPrefs.clear(); this.imageModels = null;
+    this.refreshing = this.routeFetch = null;
     this.invalidateRouteCache();
     this.config = this.account = this.routing = null; this.catalog = [];
     this.images = this.grant = this.credentialIdentity = this.preferenceGrant = this.preferenceConnection = null;
@@ -77,18 +91,21 @@ export class AstelumeState {
       media: this.backendMode === 'legacy' ? 'BACKEND_NOT_DEPLOYED' : !grantCurrent ? (this.errors.grant ?? 'DSH_SCOPE_REQUIRED') : !this.grant.scopes.includes('media') || this.grant.requires_reauthorization ? 'DSH_SCOPE_REQUIRED' : this.errors.images ?? null,
       routing: writable ? null : this.backendMode === 'legacy' ? 'BACKEND_NOT_DEPLOYED' : 'ROUTING_SCOPE_REQUIRED',
     };
-    return { config: this.config, account: this.account, routing: this.routing, catalog: this.errors.catalog || this.errors.routing ? [] : effectiveCatalog(this.catalog, this.routing),
+    const selectedImages = images.some(row => (enabled === null || enabled?.includes(row.model)) &&
+      (this.imageModels === null || this.imageModels.includes(row.id)));
+    return { image_models: this.imageModels, config: this.config, account: this.account, routing: this.routing, catalog: this.errors.catalog || this.errors.routing ? [] : effectiveCatalog(this.catalog, this.routing),
       offered_routes: this.catalog, image_catalog: mediaGranted ? images : [], grant: this.errors.grant ? null : this.grant,
       backend_mode: this.backendMode, scope_status: scopeStatus, errors: { ...this.errors }, updated_at: this.updated,
       preferences_write: { available: !preferencesReason, reason: preferencesReason, connection: this.preferenceConnection },
-      image_tool: { available: Boolean(mediaGranted && admittedImages && this.config?.config.image_generation && !preferencesReason),
+      image_tool: { available: Boolean(mediaGranted && admittedImages && this.config?.config.image_generation && selectedImages && !preferencesReason),
         authorized: Boolean(mediaGranted && !this.errors.images && this.images !== null), can_enable: canEnableImages,
         reason: !mediaGranted ? (this.backendMode === 'legacy' ? 'BACKEND_NOT_DEPLOYED' : this.errors.grant ?? 'DSH_SCOPE_REQUIRED') : this.errors.images ?? preferencesReason ?? (!this.config?.config.image_generation ? 'IMAGE_DISABLED_BY_USER' : admittedImages ? null : 'NO_AUTHORIZED_IMAGE_CAPABILITY') },
       routing_write: { available: writable, reason: writable ? null : this.errors.routing ?? (this.backendMode === 'legacy' ? 'BACKEND_NOT_DEPLOYED' : 'ROUTING_SCOPE_REQUIRED') } };
   }
   refresh(signal) {
     if (this.refreshing) return this.refreshing;
-    this.refreshing = this.refreshAll(signal).finally(() => { this.refreshing = null; });
+    const pending = this.refreshAll(signal).finally(() => { if (this.refreshing === pending) this.refreshing = null; });
+    this.refreshing = pending;
     return this.refreshing;
   }
   async refreshAll(signal) {
@@ -106,6 +123,23 @@ export class AstelumeState {
     const couldEnableImages = this.view().image_tool.can_enable;
     const before = JSON.stringify([this.config, this.routing, this.catalog, this.images, this.grant, this.backendMode, this.errors]);
     this.preferenceGrant = null;
+    this.imageModels = local.prefs?.image_models ?? null;
+    if (local.mode) {
+      try {
+        const { config, rows, document } = await directSnapshot(this.api, local, signal);
+        await this.vault.boundKey(local);
+        if (epoch !== this.epoch) return this.view();
+        this.backendMode = 'direct'; this.config = config; this.catalog = rows; this.routing = document;
+        this.errors = {}; this.preferenceGrant = identity;
+      } catch (err) {
+        if (epoch !== this.epoch) return this.view();
+        this.errors = { catalog: err instanceof PluginError ? err.code : 'INVALID_CATALOG' };
+        this.catalog = []; this.config = null;
+      }
+      this.updated = new Date().toISOString();
+      if (JSON.stringify([this.config, this.routing, this.catalog, this.images, this.grant, this.backendMode, this.errors]) !== before) await this.changed();
+      return this.view();
+    }
     let grant;
     try {
       grant = deviceStatus(await this.api.request(PATHS.deviceStatus, { signal, expected: local }));
@@ -126,7 +160,7 @@ export class AstelumeState {
     }
     const readers = { routing: [PATHS.routing, routingDocument] };
     if (this.backendMode === 'legacy' || grant?.scopes.includes('account:read')) {
-      readers.account = [PATHS.account, publicAccount];
+      readers.account = [PATHS.account, value => publicAccount(value, local.base_url)];
     } else {
       this.account = null;
       delete this.errors.account;
@@ -184,6 +218,13 @@ export class AstelumeState {
       const local = await this.preferenceCredential(expectedGrant);
       if (imageReview || config.image_generation && !this.config.config.image_generation) this.verifyImageEnable(imageReview, expectedVersion, config);
       if (this.config.version !== expectedVersion) throw new PluginError('VERSION_CONFLICT', 409);
+      if (local.mode) {
+        if (config.image_generation || config.selection) throw new PluginError('DEVICE_REQUIRED', 403);
+        const prefs = await this.vault.savePrefs({ enabled_models: config.enabled_models }, local);
+        if (epoch !== this.epoch) throw new PluginError('CONNECTION_CHANGED', 409);
+        this.config = { version: prefs.version, config };
+        this.invalidateRouteCache(); await this.changed(); return this.config;
+      }
       const saved = configDocument(await this.api.request(PATHS.config, { method: 'PUT', body: { version: expectedVersion, config }, signal, expected: local }));
       if (epoch !== this.epoch) throw new PluginError('CONNECTION_CHANGED', 409);
       if (saved.version <= expectedVersion) throw new PluginError('INVALID_CAS_RESPONSE', 502);
@@ -193,6 +234,54 @@ export class AstelumeState {
       // Never retry a write: a network error can mean the server already committed it.
       throw error;
     } finally { this.writing = false; }
+  }
+  async saveWhitelist(input, signal) {
+    this.requirePreferences();
+    if (input.connection !== this.preferenceConnection) throw new PluginError('CONNECTION_CHANGED', 409);
+    const config = { ...this.config.config, enabled_models: input.enabled_models };
+    const { catalog, image_catalog } = this.view();
+    const enabled = model => config.enabled_models === null || config.enabled_models?.includes(model);
+    const s = config.selection;
+    if (s && (!enabled(s.model) || !catalog.some(r => r.model === s.model && r.protocol === s.protocol && r.group === s.group &&
+        (s.reasoning === null || r.reasoning.includes(s.reasoning))))) config.selection = null;
+    if (config.image_generation && !image_catalog.some(r => enabled(r.model) && (this.imageModels === null || this.imageModels.includes(r.id)))) config.image_generation = false;
+    return this.saveConfig(input.version, config, signal);
+  }
+  async saveImageSettings(input, signal) {
+    this.requirePreferences();
+    const { enabled, models, connection, version: expected } = input;
+    if (connection !== this.preferenceConnection) throw new PluginError('CONNECTION_CHANGED', 409);
+    if (expected !== this.config.version) throw new PluginError('VERSION_CONFLICT', 409);
+    const view = this.view();
+    if (!view.image_tool.authorized || typeof enabled !== 'boolean') throw new PluginError('IMAGE_CAPABILITY_NOT_AUTHORIZED', 403);
+    const permitted = view.image_catalog.filter(r => this.config.config.enabled_models === null || this.config.config.enabled_models.includes(r.model));
+    if (models !== null && (!Array.isArray(models) || models.some(id => !permitted.some(r => r.id === id)))) throw new PluginError('INVALID_IMAGE_CAPABILITY');
+    if (enabled && !(models ?? permitted).length) throw new PluginError('IMAGE_CAPABILITY_NOT_AUTHORIZED', 403);
+    const grant = this.preferenceGrant;
+    const local = await this.preferenceCredential(grant);
+    const config = { ...this.config.config, image_generation: enabled };
+    // A human toggle binds the decision to this connection, version and offer snapshot.
+    const review = enabled && !this.config.config.image_generation ? this.imageEnableSnapshot() : undefined;
+    if (review) review.expires_at = Math.min(Date.now() + 30000, review.grantExpiry);
+    // Do not broaden a paid capability on an ambiguous CAS. Store an empty
+    // local allowlist first, and unlock the selected IDs only after success.
+    if (this.imageChanging || this.writing) throw new PluginError('WRITE_IN_PROGRESS', 409);
+    this.imageChanging = true;
+    try {
+      const changed = JSON.stringify(this.imageModels) !== JSON.stringify(models);
+      if (changed) {
+        await this.vault.savePrefs({ image_models: [] }, local);
+        this.imageModels = [];
+      }
+      const saved = await this.saveConfig(expected, config, signal, grant, review);
+      if (changed) {
+        await this.vault.savePrefs({ image_models: models }, local);
+        if (this.preferenceConnection !== connection) throw new PluginError('CONNECTION_CHANGED', 409);
+        this.imageModels = models;
+        await this.changed();
+      }
+      return saved;
+    } finally { this.imageChanging = false; }
   }
   routingProposal(input) {
     const policy = routingPolicy(input);
@@ -220,7 +309,7 @@ export class AstelumeState {
     if (readOnly) return { grant, local };
     if (!grant.scopes.includes('catalog:read')) throw new PluginError('CATALOG_SCOPE_REQUIRED', 403);
     const config = configDocument(await this.api.request(PATHS.config, { signal, expected: local }));
-    return { config: config.config, grant, local };
+    return { config: config.config, grant, local, imageModels: local.prefs?.image_models ?? null };
   }
   async saveRouting(input, signal) {
     const policy = routingPolicy(input);
@@ -251,22 +340,25 @@ export class AstelumeState {
       throw error; // No retry after an ambiguous commit.
     } finally { this.writing = false; }
   }
-  async routeFor(id, signal, onConfig, onGrant) {
+  async routeFor(id, signal, onConfig, onGrant, session) {
     // Fail closed on policy/config read failure, while reusing a short TTL admission
     // cache across consecutive resolveModel() + stream() calls on the same grant.
     const local = await this.vault.record(); if (!local) throw new PluginError('NOT_CONNECTED', 401);
     const idHash = grantIdentity(local);
+    if (this.credentialIdentity !== null && this.credentialIdentity !== idHash) this.clear();
+    this.credentialIdentity = idHash;
     let snapshot = this.routeCache && this.routeCache.identity === idHash && this.clock() < this.routeCache.expiresAt
       ? this.routeCache : null;
     if (snapshot) {
       await this.vault.boundKey(local);
     } else {
       if (!this.routeFetch || this.routeFetch.identity !== idHash) {
-        const promise = Promise.all([
+        const read = local.mode ? directSnapshot(this.api, local, signal) : Promise.all([
           this.api.request(PATHS.config, { signal, expected: local }).then(configDocument),
           this.api.request(PATHS.routing, { signal, expected: local }).then(routingDocument),
           this.api.request(PATHS.catalog, { signal, expected: local }).then(catalogFromCatalog),
-        ]).then(async ([config, document, rows]) => {
+        ]).then(([config, document, rows]) => ({ config, document, rows }));
+        const promise = read.then(async ({ config, document, rows }) => {
           await this.vault.boundKey(local);
           const entry = { identity: idHash, expiresAt: this.clock() + this.routeCacheTtlMs, config, document, rows };
           if (this.routeCacheTtlMs > 0) this.routeCache = entry;
@@ -278,7 +370,7 @@ export class AstelumeState {
       await this.vault.boundKey(local);
     }
     onGrant?.(local);
-    const row = effectiveCatalog(snapshot.rows, snapshot.document).find(r => r.id === id);
+    const row = this.sessionPrefs.resolve(effectiveCatalog(snapshot.rows, snapshot.document), id, session, snapshot.config.config.selection);
     if (!row) throw new PluginError('ROUTE_NOT_IN_POLICY');
     if (snapshot.config.config.enabled_models !== null && !snapshot.config.config.enabled_models.includes(row.model)) throw new PluginError('MODEL_NOT_WHITELISTED');
     // Only this fresh, admitted request's preferences may supply provider defaults.

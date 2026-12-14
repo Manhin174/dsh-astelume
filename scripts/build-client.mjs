@@ -7,6 +7,8 @@ const MODULES = [
   'src/client/api.js',
   'src/client/settings-page.js',
   'src/client/model-picker.js',
+  'src/client/group-level.js',
+  'src/client/unified-picker.js',
   'src/client/entry.js',
 ];
 

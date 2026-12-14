@@ -80,5 +80,15 @@ export function toolDefinitions(operations) {
 }
 
 export function registerTools(ctx, operations) {
-  for (const definition of toolDefinitions(operations)) ctx.effect(() => ctx.tools.register(definition), `dsh-astelume tool ${definition.name}`);
+  let submit, release;
+  for (const definition of toolDefinitions(operations)) {
+    if (definition.name === 'astelume_image_generate') submit = definition;
+    else ctx.effect(() => ctx.tools.register(definition), `dsh-astelume tool ${definition.name}`);
+  }
+  // Recovery reads stay available even after switching off paid generation.
+  ctx.effect(() => () => { release?.(); release = undefined; }, 'dsh-astelume image lifecycle');
+  return enabled => {
+    if (!enabled) { release?.(); release = undefined; }
+    else if (!release) release = ctx.tools.register(submit);
+  };
 }

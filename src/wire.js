@@ -1,4 +1,10 @@
+import { createHash } from 'node:crypto';
 import { PluginError, ensure, object } from './contract.js';
+
+export function wireCallId(id) {
+  ensure(typeof id === 'string' && id.length > 0, 'INVALID_TOOL_CALL');
+  return /^[A-Za-z0-9_-]{1,64}$/.test(id) ? id : 'ast_' + createHash('sha256').update(id).digest('base64url');
+}
 
 const GEMINI_STRIP_KEYS = new Set(['$schema', 'additionalProperties', '$defs', 'definitions', '$id', 'default', 'examples', 'title']);
 
@@ -91,12 +97,12 @@ function transcript(options, allowImage, images) {
     if (m.role === 'tool') {
       const id = m.toolCallId ?? m.source?.callId;
       ensure(calls.has(id) && !answered.has(id), 'UNPAIRED_TOOL_RESULT'); answered.add(id);
-      turns.push({ role: 'tool', parts, text, hasImages, id, name: calls.get(id), error: m.isError === true });
+      turns.push({ role: 'tool', parts, text, hasImages, id: wireCallId(id), name: calls.get(id), error: m.isError === true });
       continue;
     }
     const toolCalls = (m.content ?? []).filter(b => b.type === 'tool-call').map(b => {
       ensure(m.role === 'assistant' && !calls.has(b.id), 'INVALID_TOOL_CALL');
-      calls.set(b.id, b.name); return { id: b.id, name: b.name, arguments: b.arguments };
+      calls.set(b.id, b.name); return { id: wireCallId(b.id), originalId: b.id, name: b.name, arguments: b.arguments };
     });
     const replay = m.source?.provider === 'astelume' && m.source?.model === options.model ? m.source.replayState?.response : null;
     turns.push({ role: m.role, parts, text, hasImages, calls: toolCalls, replay });
@@ -204,7 +210,7 @@ export function serialize(protocol, options, model, { allowImage = false, images
         else parts.push({ text: p.text });
       }
       for (const c of t.calls) {
-        const signature = t.replay?.protocol === protocol ? t.replay.signatures?.[c.id] : null;
+        const signature = t.replay?.protocol === protocol ? t.replay.signatures?.[c.originalId] : null;
         parts.push({ functionCall: { id: c.id, name: c.name, args: argsOf(c.arguments) }, ...(signature ? { thoughtSignature: signature } : {}) });
       }
       mergeTurn(contents, t.role === 'assistant' ? 'model' : 'user', parts, 'parts');

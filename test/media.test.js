@@ -113,10 +113,17 @@ test('actual tool registrations share operations and expose no user-authority ac
   const operations = Object.fromEntries(['status', 'refresh', 'toolConfig', 'routingProposal', 'routing', 'imageCatalog', 'imageSubmit', 'imageGet', 'imageAttempt']
     .map(name => [name, async (...args) => { calls.push([name, ...args]); return { operation: name }; }]));
   const registered = new Map(); const disposers = [];
-  registerTools({ tools: { register: definition => { registered.set(definition.name, definition); return () => registered.delete(definition.name); } },
+  const update = registerTools({ tools: { register: definition => { registered.set(definition.name, definition); return () => registered.delete(definition.name); } },
     effect: factory => disposers.push(factory()) }, operations);
+  assert.equal(registered.size, 4);
+  assert.equal(registered.has('astelume_image_generate'), false);
+  update(true); update(true);
   assert.equal(registered.size, 5);
-  assert.deepEqual([...registered.keys()], toolDefinitions(operations).map(definition => definition.name));
+  assert.deepEqual([...registered.keys()].sort(), toolDefinitions(operations).map(definition => definition.name).sort());
+  update(false);
+  assert.equal(registered.has('astelume_image_generate'), false);
+  assert.equal(registered.has('astelume_image_get'), true);
+  update(true);
   const exec = { signal: new AbortController().signal };
   await registered.get('astelume_settings').execute({ action: 'save_preferences', version: 4, config: { image_generation: true } }, exec);
   assert.equal(calls[0][0], 'toolConfig');

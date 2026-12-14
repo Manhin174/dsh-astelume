@@ -34,7 +34,8 @@ test('client loader registers exact bundle slot, matching locales and no client 
 test('UI revoke confirmation and cancellation never opt into local-only credential loss', async t => {
   const f = recoveryFixture(); const ui = clientHarness(f.fetch); t.after(() => { ui.dispose(); f.dispose(); });
   ui.render(); await ui.settle();
-  await ui.click('revoke'); assert.ok(ui.button('revokeConfirm')); assert.equal(f.requests.length, 0);
+  const revokeRequests = f => f.requests.filter(r => r.path !== '/api/astelume/dsh/usage');
+  await ui.click('revoke'); assert.ok(ui.button('revokeConfirm')); assert.equal(revokeRequests(f).length, 0);
   await ui.click('cancelConfirm'); assert.equal(ui.button('revokeConfirm'), undefined); assert.equal(f.record, f.initial);
   await ui.click('revoke'); await ui.click('revokeConfirm');
   assert.match(ui.text(), /AUTH_REQUIRED/); assert.ok(ui.button('localDisconnect'));
@@ -47,7 +48,7 @@ test('UI local-only recovery is reviewed, separately acknowledged, cancellable a
   ui.render(); await ui.settle();
   await ui.click('localDisconnect');
   assert.ok(ui.text().includes(ui.dictionaries.en.localResetNote)); assert.equal(ui.button('localResetConfirm').props.disabled, true);
-  assert.equal(f.record, f.initial); assert.equal(f.requests.length, 0);
+  assert.equal(f.record, f.initial); assert.equal(f.requests.filter(r => r.path !== '/api/astelume/dsh/usage').length, 0);
   await ui.click('localResetKeep');
   assert.equal(ui.button('localResetConfirm'), undefined); assert.equal(f.record, f.initial); assert.equal(f.deletes, 0);
   const cancelled = f.calls.find(call => call.path === 'local-reset/cancel').body;
@@ -55,7 +56,7 @@ test('UI local-only recovery is reviewed, separately acknowledged, cancellable a
 
   await ui.click('localDisconnect'); ui.acknowledge(true); assert.equal(ui.button('localResetConfirm').props.disabled, false);
   await ui.click('localResetConfirm');
-  assert.equal(f.record, undefined); assert.equal(f.syncs, 1); assert.equal(f.starts, 0); assert.equal(f.requests.length, 0);
+  assert.equal(f.record, undefined); assert.equal(f.syncs, 1); assert.equal(f.starts, 0); assert.equal(f.requests.filter(r => r.path !== '/api/astelume/dsh/usage').length, 0);
   assert.ok(ui.button('connect')); assert.ok(ui.text().includes(ui.dictionaries.en.localResetDone));
   assert.equal(ui.button('save'), undefined); assert.equal(ui.button('localResetConfirm'), undefined);
 });
@@ -70,117 +71,110 @@ test('UI local-delete error remains visible, preserves the grant and requires an
   assert.equal(f.requests.length, before); assert.equal(f.calls.at(-1).path, 'status'); assert.equal(f.calls.at(-1).method, 'GET');
 });
 
-test('image confirmation safely disables on missing catalog scope, including a stale dialog', async t => {
+test('image switch requires trusted human toggle and disables safely on missing catalog scope', async t => {
   let allowed = true;
+  let enabled = false;
   const calls = [];
-  const snapshot = () => ({ connected: true, config: allowed ? { version: 4, config: { enabled_models: null, selection: null, image_generation: false } } : null,
+  const snapshot = () => ({ connected: true, auth_mode: 'device', base_url: 'https://astelume.cc.cd',
+    config: allowed ? { version: 4, config: { enabled_models: null, selection: null, image_generation: enabled } } : null,
     preferences_write: { available: allowed, reason: allowed ? null : 'CATALOG_SCOPE_REQUIRED', connection: 'fixture-connection' },
-    image_tool: { authorized: true, can_enable: allowed }, image_catalog: [{ id: 'img', model: 'image-fixture', group: 'safe', mode: 'generate',
+    image_tool: { authorized: true, can_enable: allowed && !enabled }, image_models: null,
+    image_catalog: [{ id: 'img', model: 'image-fixture', group: 'safe', mode: 'generate',
       sizes: ['1024x1024'], qualities: [], counts: [1], pricing_mode: 'native_usage' }] });
   const ui = clientHarness(async (url, init) => {
-    calls.push([url, init.method]);
-    if (url.endsWith('/image-enable/prepare')) return Response.json({ confirmation: 'unit-only-confirmation', version: 4, connection: 'fixture-connection' });
+    calls.push([url, init.method, init.body && JSON.parse(init.body)]);
+    if (url.endsWith('/image-settings')) { enabled = JSON.parse(init.body).enabled; return Response.json(snapshot()); }
+    if (url.includes('/usage')) return Response.json({ available: false, reason: 'BACKEND_NOT_DEPLOYED' });
     return Response.json(snapshot());
   });
   t.after(() => ui.dispose());
-  ui.render(); await ui.settle(); await ui.click('enableImages');
-  assert.equal(ui.button('enableImagesConfirm').props.disabled, false);
-  allowed = false; await ui.click('localStatus');
-  assert.equal(ui.button('enableImagesConfirm'), undefined);
-  assert.ok(ui.text().includes(ui.dictionaries.en.imagePreferencesScope));
-  assert.equal(ui.button('enableImages').props.disabled, true);
-  await ui.button('enableImages').props.onClick();
-  assert.equal(calls.some(([, method]) => method === 'PUT'), false);
-  allowed = true; await ui.click('localStatus');
-  assert.equal(ui.button('enableImagesConfirm'), undefined, 'restored permissions require a new review');
-});
-
-test('an unsaved image whitelist prevents preparing or confirming image spending', async t => {
-  const calls = [];
-  const connection = 'ui-fixture-connection';
-  let config = { version: 4, config: { enabled_models: null, selection: null, image_generation: false } };
-  const ui = clientHarness(async (url, init) => {
-    const action = url.split('/').at(-1); const body = init.body && JSON.parse(init.body);
-    calls.push({ method: init.method, action, body });
-    if (action === 'prepare') return Response.json({ confirmation: 'ui-fixture-confirmation', version: config.version, connection });
-    if (init.method === 'PUT') { config = { version: config.version + 1, config: body.config }; return Response.json(config); }
-    return Response.json({ connected: true, config, preferences_write: { available: true, connection }, image_tool: { authorized: true, can_enable: !config.config.image_generation },
-      image_catalog: ['A', 'B'].map(model => ({ id: model, model, group: 'safe', sizes: ['1024x1024'], qualities: [], counts: [1] })) });
-  });
-  t.after(() => ui.dispose());
   const nodes = value => Array.isArray(value) ? value.flatMap(nodes) : !value || typeof value !== 'object' ? [] : [value, ...nodes(value.children)];
-  const check = (name, checked) => {
-    const row = nodes(ui.render()).find(node => node.type === 'label' && node.children.includes(name));
-    assert.ok(row, name); row.children[0].props.onChange({ target: { checked } });
-  };
+  const findSwitch = () => nodes(ui.render()).find(node => node.type === 'input' && node.props.role === 'switch');
   ui.render(); await ui.settle();
-  check(ui.dictionaries.en.whitelist, true); check('B', false);
-  assert.equal(ui.button('enableImages').props.disabled, true);
-  assert.ok(ui.text().includes(ui.dictionaries.en.imagePreferencesDraft));
-  await ui.button('enableImages').props.onClick();
-  assert.equal(calls.filter(c => c.action === 'prepare' || c.method === 'PUT').length, 0);
-  await ui.click('reset'); await ui.click('enableImages');
-  assert.equal(ui.button('enableImagesConfirm').props.disabled, false);
-  check(ui.dictionaries.en.whitelist, true); check('B', false);
-  assert.ok(!ui.button('enableImagesConfirm') || ui.button('enableImagesConfirm').props.disabled);
-  assert.equal(calls.filter(c => c.method === 'PUT').length, 0);
-  await ui.click('save'); await ui.click('enableImages'); await ui.click('enableImagesConfirm');
-  assert.deepEqual(calls.filter(c => c.action === 'prepare').map(c => c.body.config.enabled_models), [null, ['A']]);
-  assert.deepEqual(calls.filter(c => c.method === 'PUT').map(c => [c.body.version, c.body.config.enabled_models, c.body.config.image_generation]), [
-    [4, ['A'], false], [5, ['A'], true],
+  // Synthetic untrusted change must never enable paid image generation.
+  await findSwitch().props.onChange({ target: { checked: true }, isTrusted: false });
+  await ui.settle();
+  assert.equal(calls.some(([, method]) => method === 'PUT'), false);
+  // Missing catalog scope disables switch and blocks PUT.
+  allowed = false; await ui.click('localStatus');
+  assert.ok(ui.text().includes(ui.dictionaries.en.imagePreferencesScope));
+  assert.equal(findSwitch().props.disabled, true);
+  await findSwitch().props.onChange({ target: { checked: true }, isTrusted: true });
+  assert.equal(calls.some(([, method]) => method === 'PUT'), false);
+  // Restored scope allows explicit trusted toggle once.
+  allowed = true; await ui.click('localStatus');
+  assert.equal(findSwitch().props.disabled, false);
+  await findSwitch().props.onChange({ target: { checked: true }, isTrusted: true });
+  await ui.settle();
+  assert.deepEqual(calls.filter(([, m]) => m === 'PUT').map(c => [c[0], c[2].enabled, c[2].models]), [
+    ['/astelume-plugin/image-settings', true, null],
   ]);
 });
 
-test('a preference CAS conflict leaves the actual edited draft and never retries PUT', async t => {
+test('whitelist saves immediately, retains unsaved draft on CAS conflict without retry, and clears stale selection', async t => {
   const seen = [];
-  let config = { version: 4, config: { enabled_models: null, selection: null, image_generation: false } };
+  let config = { version: 4, config: { enabled_models: null, selection: { model: 'old-text', group: 'safe', protocol: 'openai', reasoning: null }, image_generation: false } };
   let connection = 'conflict-fixture';
+  let conflict = true;
   const ui = clientHarness(async (url, init) => {
-    seen.push({ url, method: init.method, body: init.body && JSON.parse(init.body) });
-    if (init.method === 'PUT') {
-      config = { ...config, version: 5 };
-      return Response.json({ error: 'VERSION_CONFLICT' }, { status: 409 });
+    const body = init.body && JSON.parse(init.body);
+    seen.push({ url, method: init.method, body });
+    if (url.includes('/usage')) return Response.json({ available: false, reason: 'BACKEND_NOT_DEPLOYED' });
+    if (url.endsWith('/whitelist')) {
+      if (conflict) { config = { ...config, version: 5 }; return Response.json({ error: 'VERSION_CONFLICT' }, { status: 409 }); }
+      config = { version: config.version + 1, config: { ...config.config, enabled_models: body.enabled_models, selection: null } };
+      return Response.json({ connected: true, auth_mode: 'device', base_url: 'https://astelume.cc.cd', config,
+        preferences_write: { available: true, connection }, catalog: [],
+        image_catalog: [{ id: 'img-1', model: 'image-fixture', group: 'safe', mode: 'generate', sizes: ['1024x1024'], qualities: [], counts: [1] }] });
     }
-    return Response.json({ connected: true, config, preferences_write: { available: true, connection } });
+    return Response.json({ connected: true, auth_mode: 'device', base_url: 'https://astelume.cc.cd', config,
+      preferences_write: { available: true, connection }, catalog: [],
+      image_catalog: [{ id: 'img-1', model: 'image-fixture', group: 'safe', mode: 'generate', sizes: ['1024x1024'], qualities: [], counts: [1] }] });
   });
   t.after(() => ui.dispose());
   ui.render(); await ui.settle();
-  const nodes = node => Array.isArray(node) ? node.flatMap(nodes) : !node || typeof node !== 'object' ? [] : [node, ...nodes(node.children)];
-  const whitelist = nodes(ui.render()).find(node => node.type === 'label' && node.children.includes(ui.dictionaries.en.whitelist));
-  assert.ok(whitelist);
-  whitelist.children[0].props.onChange({ target: { checked: true } });
-  await ui.click('save');
+  // Clearing stale selection immediately submits whitelist PUT; CAS conflict preserves draft without retry.
+  await ui.click('clearUnavailableSelection');
   assert.ok(ui.text().includes(ui.dictionaries.en.error_VERSION_CONFLICT));
   assert.ok(ui.text().includes(ui.dictionaries.en.draft));
-  assert.deepEqual(seen.filter(call => call.method === 'PUT').map(call => call.body), [{ version: 4, connection, config: { ...config.config, enabled_models: [] } }]);
-  assert.equal(nodes(ui.render()).find(node => node.type === 'label' && node.children.includes(ui.dictionaries.en.whitelist)).children[0].props.checked, true);
-  connection = 'different-connection'; config = { ...config, version: 4 };
-  await ui.click('localStatus');
-  assert.equal(ui.text().includes(ui.dictionaries.en.draft), false, 'old-device draft does not cross a connection change');
   assert.equal(seen.filter(call => call.method === 'PUT').length, 1);
+  // Explicit retry succeeds with fresh version 5.
+  conflict = false;
+  await ui.click('save');
+  assert.equal(ui.text().includes(ui.dictionaries.en.draft), false);
+  assert.equal(ui.button('clearUnavailableSelection'), undefined);
+  assert.deepEqual(seen.filter(call => call.method === 'PUT').map(c => c.body.version), [4, 5]);
+  // Connection change resets any stale draft.
+  conflict = true;
+  await ui.click('clearAll');
+  assert.ok(ui.text().includes(ui.dictionaries.en.draft));
+  connection = 'different-connection';
+  await ui.click('localStatus');
+  assert.equal(ui.text().includes(ui.dictionaries.en.draft), false);
 });
 
-test('an unavailable old text selection can be explicitly cleared before image-only preferences are saved', async t => {
-  const writes = [];
-  const initial = { version: 4, config: { enabled_models: ['image-fixture'], image_generation: false,
-    selection: { model: 'old-text', group: 'safe', protocol: 'openai', reasoning: null } } };
-  let current = initial;
-  const ui = clientHarness(async (_url, init) => {
-    if (init.method === 'PUT') {
-      const body = JSON.parse(init.body); writes.push(body);
-      current = { ...body, version: body.version + 1 }; return Response.json(current);
+test('usage overview switches day/week/month and renders model share bars', async t => {
+  const ranges = [];
+  const ui = clientHarness(async url => {
+    if (url.includes('/usage')) {
+      const range = new URL(url, 'http://localhost').searchParams.get('range');
+      ranges.push(range);
+      return Response.json({ available: true, range, quota_per_unit: 500000,
+        totals: { quota: 250000, prompt_tokens: 1000, completion_tokens: 500, requests: 3 },
+        models: [{ model: 'claude-sonnet-5', quota: 200000, tokens: 1200, requests: 2 }], buckets: [] });
     }
-    return Response.json({ connected: true, config: current, preferences_write: { available: true }, catalog: [], image_catalog: [
-      { id: 'img-1', model: 'image-fixture', group: 'safe', sizes: ['1024x1024'], qualities: [], counts: [1] },
-    ] });
+    return Response.json({ connected: true, auth_mode: 'device', base_url: 'https://astelume.cc.cd',
+      account: { display_name: 'Alice', group: 'vip', balance: { amount: 1000000, currency: 'SITE_QUOTA' }, quota_per_unit: 500000 },
+      preferences_write: { available: true, connection: 'conn-usage' },
+      config: { version: 1, config: { enabled_models: null, selection: null, image_generation: false } }, catalog: [] });
   });
   t.after(() => ui.dispose());
-  ui.render(); await ui.settle();
-  await ui.click('clearUnavailableSelection');
-  assert.deepEqual(writes, [], 'clearing only changes the local draft');
-  await ui.click('save');
-  assert.deepEqual(writes, [{ version: 4, config: { ...initial.config, selection: null } }]);
-  assert.equal(ui.button('clearUnavailableSelection'), undefined);
+  ui.render(); await ui.settle(); await ui.settle();
+  assert.ok(ui.text().includes('Alice'));
+  assert.ok(ui.text().includes('claude-sonnet-5'));
+  assert.ok(ui.text().includes('80%'));
+  await ui.click('week'); await ui.settle();
+  assert.deepEqual(ranges, ['day', 'week']);
 });
 
 test('client registers multi-level model picker via ctx.inject and formats quota accurately', async () => {
@@ -225,4 +219,31 @@ test('client registers multi-level model picker via ctx.inject and formats quota
   assert.ok(pickerReg, 'registers conversation.input.model');
   assert.equal(pickerReg.opts.priority, -5);
   assert.ok(pickerReg.opts.children['conversation.input.model.label']);
+});
+
+test('UI pending view displays transient retry notice and keeps pending controls visible', async t => {
+  const snapshot = {
+    connected: false,
+    pending: {
+      user_code: 'WXYZ-5678',
+      verification_uri: 'https://astelume.cc.cd/dsh/authorize?user_code=WXYZ-5678',
+      expires_at: 4102444800000,
+      interval: 5,
+      status: 'pending',
+      requested_scopes: ['inference', 'account:read', 'catalog:read'],
+      last_error: 'NETWORK_UNAVAILABLE',
+      consecutive_failures: 2,
+    },
+    failure: null,
+  };
+  const ui = clientHarness(async () => Response.json(snapshot));
+  t.after(() => ui.dispose());
+  ui.render(); await ui.settle();
+  const content = ui.text();
+  assert.ok(content.includes('WXYZ-5678'));
+  assert.ok(content.includes(ui.dictionaries.en.pollRetrying));
+  assert.ok(content.includes('NETWORK_UNAVAILABLE'));
+  assert.ok(ui.button('authorize'));
+  assert.ok(ui.button('localStatus'));
+  assert.ok(ui.button('cancel'));
 });

@@ -90,7 +90,8 @@ export class ImageService {
     const rows = imageCatalog(await this.transport.catalog(signal, admission.local));
     const enabled = admission.config.enabled_models;
     return { available: admission.config.image_generation === true, reason: admission.config.image_generation ? null : 'IMAGE_DISABLED_BY_USER',
-      catalog: rows.filter(row => enabled === null || enabled.includes(row.model)),
+      catalog: rows.filter(row => (enabled === null || enabled.includes(row.model)) &&
+        (admission.imageModels == null || admission.imageModels.includes(row.id))),
       ...(internal ? { local: admission.local } : {}),
       pricing_note: 'Native estimation, reservation and settlement are authoritative. A missing max_quota is not zero or free; native_usage has no independent total bound.' };
   }

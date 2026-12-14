@@ -83,7 +83,7 @@ export function createModelSelect(req) {
     if (!available) return null;
 
     const groups = state?.groups ?? [];
-    const current = state?.selection ?? state?.pending ?? null;
+    const current = state?.current ?? state?.selection ?? state?.pending ?? null;
     const isPending = Boolean(state?.pending);
     const currentGroup = groups.find(g => g.id === current?.provider);
     const currentModel = currentGroup?.models?.find(m => m.id === current?.model);
