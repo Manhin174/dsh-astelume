@@ -115,11 +115,11 @@ test('actual tool registrations share operations and expose no user-authority ac
   const registered = new Map(); const disposers = [];
   const update = registerTools({ tools: { register: definition => { registered.set(definition.name, definition); return () => registered.delete(definition.name); } },
     effect: factory => disposers.push(factory()) }, operations);
-  assert.equal(registered.size, 4);
+  assert.equal(registered.size, 7);
   assert.equal(registered.has('astelume_image_generate'), false);
   update(true); update(true);
-  assert.equal(registered.size, 5);
-  assert.deepEqual([...registered.keys()].sort(), toolDefinitions(operations).map(definition => definition.name).sort());
+  assert.equal(registered.size, 8);
+  assert.deepEqual([...registered.keys()].sort(), toolDefinitions(operations).map(definition => definition.name).filter(name => !/_(video|audio)_generate$/.test(name)).sort());
   update(false);
   assert.equal(registered.has('astelume_image_generate'), false);
   assert.equal(registered.has('astelume_image_get'), true);

@@ -1,4 +1,5 @@
-import { NS, parseAstelumeRouteId, request } from './api.js';
+import { NS, parseAstelumeRouteId, request, routeHealth } from './api.js';
+import { watchPickerStatus } from './surface.js';
 import { pickerCss } from './styles.js';
 
 const routeFields = ['group', 'protocol'];
@@ -24,14 +25,16 @@ export function routeChoices(rows, current, field) {
 }
 
 function routeCaption(row, field) {
-  return field === 'group' ? `${row.group} · ${row.ratio}x · ${row.protocol}` : row.protocol;
+  const health = row.health;
+  const suffix = health ? ` · ${health.symbol} ${health.detail}` : '';
+  return field === 'group' ? `${row.group} · ${row.ratio}x · ${row.protocol}${suffix}` : row.protocol;
 }
 
 async function readRouteLevel(session, raw, signal) {
   const legacy = parseAstelumeRouteId(raw);
   const model = legacy?.model ?? raw;
   const status = await request('status', 'GET', undefined, signal);
-  const rows = routeRows(status, model);
+  const rows = routeRows(status, model).map(row => ({ ...row, health: routeHealth(status, model, row.group) }));
   if (!rows.length) return { rows };
   // Opening the picker never migrates a persisted selection or writes preferences.
   const saved = legacy ?? await request(`session-route?session=${encodeURIComponent(session)}&model=${encodeURIComponent(model)}`, 'GET', undefined, signal);
@@ -90,7 +93,7 @@ export function createRouteControls(React) {
           const result = await directory.select({ ...store.getSnapshot().current, model: id });
           if (!result?.ok) throw new Error('SELECTION_FAILED');
         }
-        if (!active.signal.aborted) { setLevel({ ...level, current: row }); dismiss?.(); }
+        if (!active.signal.aborted) { setLevel({ ...level, current: row }); publishRoute(sessionId, row); dismiss?.(); }
         return true;
       } catch {
         if (!active.signal.aborted) { setLevel({ active, failed: true }); reportFailure?.(t('requestFailed')); }
@@ -107,7 +110,7 @@ export function createRouteControls(React) {
         routeCaption(row, field), checked ? '✓' : null);
       }));
 
-    return h(React.Fragment, null, Menu ? null : h('style', null, pickerCss), routeFields.map(kind => {
+    return h(React.Fragment, null, Menu ? null : h('style', null, pickerCss), (Menu ? ['protocol'] : routeFields).map(kind => {
       const key = routeKey(kind);
       const label = routeTitle(kind, t);
       const value = routeCaption(current, kind);
@@ -122,10 +125,67 @@ export function createRouteControls(React) {
   };
 }
 
-export function registerRouteControls(slots, models, RouteControls) {
+// Compact selections do not change directory.current when only the group changes.
+const routeListeners = new Set();
+export function publishRoute(session, row) {
+  for (const listener of routeListeners) listener(session, row);
+}
+
+export function subscribeRoute(listener) {
+  routeListeners.add(listener);
+  return () => routeListeners.delete(listener);
+}
+
+export function createModelLabel(React) {
+  const h = React.createElement;
+  return function ModelLabel({ provider, model, placement, selected, sessionId, resolveText }) {
+    const [level, setLevel] = React.useState(null);
+    const raw = selected && provider?.id === 'astelume' ? model.id : null;
+    React.useEffect(() => {
+      if (!raw || !sessionId) return;
+      const controller = new AbortController();
+      let updated = false;
+      readRouteLevel(sessionId, raw, controller.signal).then(({ current }) => {
+        if (!updated && !controller.signal.aborted) setLevel({ sessionId, raw, current });
+      }).catch(() => { if (!updated && !controller.signal.aborted) setLevel(null); });
+      const off = subscribeRoute((session, row) => {
+        if (session !== sessionId || (row.id !== raw && row.model !== raw)) return;
+        updated = true;
+        setLevel({ sessionId, raw, current: row });
+      });
+      const unwatch = watchPickerStatus(status => {
+        setLevel(previous => {
+          if (previous?.sessionId !== sessionId || previous.raw !== raw || !previous.current) return previous;
+          const { model, group } = previous.current;
+          const match = routeRows(status, model).find(row => sameRoute(row, previous.current));
+          return match ? { sessionId, raw, current: { ...match, health: routeHealth(status, model, group) } } : null;
+        });
+      });
+      return () => { controller.abort(); off(); unwatch(); };
+    }, [sessionId, raw, model]);
+    const row = level?.sessionId === sessionId && level?.raw === raw ? level.current : null;
+    const badge = model.badge?.text;
+    const label = typeof badge === 'string' ? badge : badge && resolveText?.(badge);
+    const health = row?.health;
+    const detail = row ? `${row.group} · ${row.ratio}x${health ? ` · ${health.symbol} ${health.detail}` : ''}` : label;
+    const tag = detail && h('span', { style: { fontSize: '.9em', whiteSpace: 'nowrap' }, title: detail }, detail);
+    const name = row ? row.model : model.name;
+    return h('span', { style: { display: 'inline-flex', gap: 5, alignItems: 'center', maxWidth: '100%' } },
+      placement === 'trigger' && tag, h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis' } }, name), placement !== 'trigger' && tag);
+  };
+}
+
+export function registerRouteControls(slots, models, RouteControls, ModelLabel, resolveText) {
   const name = 'conversation.input.model.options';
   const pane = 'conversation.input.model.pane';
   const inject = session => ({ directory: models.directoryFor(session) });
+  const label = 'conversation.input.model.label';
+  // Avoid overriding other label providers on DSH 0.3. DSH 0.4 keeps sole
+  // ownership of the trigger and teamIcon. A lower-priority label can coexist.
+  if (ModelLabel) slots.inject(label, () => {
+    if (!slots.spec?.('conversation.input.model.teamIcon')) return () => {};
+    return slots.register({ name: label, priority: 40, locale: NS, inject: () => ({ resolveText }) }, ModelLabel);
+  });
   slots.inject(name, () => slots.register({ name, id: NS, locale: NS, inject }, RouteControls));
   for (const field of routeFields) slots.inject(pane, () => slots.register({
     name: pane, key: routeKey(field), locale: NS, inject: session => ({ ...inject(session), field }),

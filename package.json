@@ -1,7 +1,7 @@
 {
   "name": "dsh-astelume",
-  "version": "0.3.0",
-  "publishConfig": { "access": "public" },
+  "version": "0.4.0",
+  "private": true,
   "repository": { "type": "git", "url": "git+https://github.com/Manhin174/dsh-astelume.git" },
   "dshGo": {
     "v": 1, "icon": "wallet", "title": { "zh": "Astelume 星光", "en": "Astelume" },
@@ -16,7 +16,7 @@
       ]
     }
   },
-  "description": "Independent Astelume provider for DSH with scoped device authorization, multi-level model picker, vision input, image tools, and versioned routing preferences",
+  "description": "Astelume for DSH with scoped device authorization, per-session routing, health and usage, vision input, and independent image, video and audio tools",
   "type": "module",
   "license": "MIT",
   "main": "./index.js",
@@ -31,7 +31,7 @@
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
-  "files": ["index.js", "client.js", "src/", "test/", "scripts/", "locale/", "icon.svg", "cordis.patch.yml", "README.md", "README.zh.md", "LICENSE", "NOTICE.md"],
+  "files": ["index.js", "client.js", "src/*.js", "src/dsh-go/*.js", "src/client/api.js", "locale/", "icon.svg", "cordis.patch.yml", "README.md", "README.zh.md", "LICENSE", "NOTICE.md"],
   "engines": { "node": ">=24.9.0" },
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
@@ -49,11 +49,11 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-credentials": "^0.2.2-rc.1 || ^0.3.0-alpha.1",
-    "@deepseek-ai/dsh-llm": "^0.2.2-rc.1 || ^0.3.0-alpha.1",
-    "@deepseek-ai/dsh-host-webserver": "^0.2.2-rc.1 || ^0.3.0-alpha.1",
-    "@deepseek-ai/dsh-tools": "^0.2.2-rc.1 || ^0.3.0-alpha.1",
-    "dsh-unified-model": "^0.7.0"
+    "@deepseek-ai/dsh-credentials": "^0.2.2-rc.1 || ^0.3.0-alpha.1 || ^0.4.0-alpha.1",
+    "@deepseek-ai/dsh-llm": "^0.2.2-rc.1 || ^0.3.0-alpha.1 || ^0.4.0-alpha.1",
+    "@deepseek-ai/dsh-host-webserver": "^0.2.2-rc.1 || ^0.3.0-alpha.1 || ^0.4.0-alpha.1",
+    "@deepseek-ai/dsh-tools": "^0.2.2-rc.1 || ^0.3.0-alpha.1 || ^0.4.0-alpha.1",
+    "dsh-unified-model": "^0.7.0 || ^0.9.0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh-credentials": { "optional": true },

@@ -7,13 +7,18 @@ import { actions, registerRoutes } from '../src/host.js';
 import { PATHS, PREFIX } from '../src/contract.js';
 
 // All transports and credential storage are in-memory; no sockets or real keys.
-export function recoveryFixture({ revokeStatus = 401, deleteError = false } = {}) {
+export function recoveryFixture({ revokeStatus = 401, deleteError = false,
+  releaseFetch = async () => assert.fail('Unexpected release check'), openBrowser = async () => ({ opened: false }) } = {}) {
   const initial = { kind: 'grant', payload: { api_key: 'unit-only-stale-grant', device_id: 9 } };
   let record = initial; let now = 1000; let deletes = 0; let syncs = 0; let starts = 0;
   const credentials = {
     readRecord: async () => record,
     deleteRecord: async () => { deletes++; if (deleteError) throw new Error('raw-unit-only-storage-error'); record = undefined; },
-    modifyRecord: async (_, mutate) => { record = await mutate(record); return record; },
+    modifyRecord: async (_, mutate) => {
+      const next = await mutate(record);
+      if (next !== undefined) record = next;
+      return record;
+    },
   };
   const vault = new Vault(credentials, 'unit-only-record', () => now);
   const requests = [];
@@ -32,7 +37,7 @@ export function recoveryFixture({ revokeStatus = 401, deleteError = false } = {}
   state.config = { version: 4, config: { enabled_models: null, selection: null, image_generation: false } };
   state.account = { display_name: 'Unit-only account' }; state.routing = { version: 0, policy: null, legacy: true };
   const device = new DeviceFlow(api, vault);
-  const operations = actions({ api, vault, state, device, openBrowser: async () => ({ opened: false }), onConnection: async () => { syncs++; assert.equal(await vault.configured(), false); } });
+  const operations = actions({ api, vault, state, device, openBrowser, releaseFetch, onConnection: async () => { syncs++; assert.equal(await vault.configured(), false); } });
   const routes = new Map(); let rejection;
   const server = { getOrigin: () => 'http://127.0.0.1:19999', register: route => { routes.set(route.path, route); return () => routes.delete(route.path); } };
   const connection = { requestRejection: () => rejection };

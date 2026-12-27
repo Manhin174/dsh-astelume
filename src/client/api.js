@@ -50,3 +50,21 @@ export function parseAstelumeRouteId(id) {
     return null;
   }
 }
+
+export function routeHealth(status, model, group) {
+  const row = status?.health?.find?.(item => item.model === model && item.group === group);
+  if (!row || !['green', 'amber', 'red'].includes(row.status) || !(Number.isSafeInteger(row.samples) && row.samples > 0)) return null;
+  const ttft = Number.isFinite(row.ttft_ms) && row.ttft_ms >= 0 ? Math.round(row.ttft_ms) : null;
+  const success = Number.isFinite(row.success_rate) && row.success_rate >= 0 && row.success_rate <= 1
+    ? Math.round(row.success_rate * 100) : null;
+  const symbol = { green: '🟢', amber: '🟠', red: '🔴' }[row.status];
+  const detail = [ttft === null ? null : `${ttft} ms`, success === null ? null : `${success}%`].filter(Boolean).join(' · ');
+  return { status: row.status, ttft, success, samples: row.samples, symbol, detail };
+}
+
+export function lowBalance(account, threshold = 1) {
+  const amount = account?.balance?.amount;
+  const unit = account?.quota_per_unit;
+  return Number.isSafeInteger(amount) && amount >= 0 && Number.isSafeInteger(unit) && unit > 0 &&
+    Number.isFinite(threshold) && threshold > 0 && amount / unit < threshold;
+}

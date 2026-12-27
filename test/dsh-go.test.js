@@ -194,3 +194,54 @@ test('refresh is delayed after first data; unsubscribing and unloading cancel fu
   t.mock.timers.tick(31_000); await flush(); assert.equal(p.snapshots.length, count);
   f.dispose(); assert.deepEqual(f.panels, {});
 });
+
+test('account checks releases only on demand and limits the result to verified version fields', async t => {
+  const f = fixture(t);
+  let reads = 0;
+  f.status.advanced = { low_balance_usd: 2 };
+  f.operations.updateCheck = async () => {
+    ++reads;
+    return { current: '0.4.0', version: '0.5.0', available: true, sha256: 'f'.repeat(64), arbitrary: secret };
+  };
+  const p = await f.open('account');
+  assert.match(p.json(), /余额低于/);
+  assert.match(p.json(), /24 小时用量.+7 天用量.+30 天用量/);
+  assert.equal(reads, 0);
+  await p.tap('check-update');
+  assert.equal(reads, 1);
+  assert.match(p.json(), /v0\.4\.0.+v0\.5\.0/);
+  f.operations.updateCheck = async () => ({ current: '0.4.0', version: secret, available: true });
+  await p.tap('check-update');
+  assert.match(p.json(), /操作未完成/);
+  assert.doesNotMatch(p.json(), /v0\.5\.0/);
+});
+
+test('models project per-group health and write only the economy flag for the current connection', async t => {
+  const f = fixture(t);
+  f.status.advanced = { auxiliary_economy: true, anthropic_cache: true };
+  f.status.health = [
+    { model: 'a', group: 'g', status: 'green', ttft_ms: 148, samples: 3, success_rate: 1, raw: secret },
+    { model: 'b', group: 'other', status: 'red', ttft_ms: null, samples: 2, success_rate: 0, raw: secret },
+  ];
+  f.operations.advanced = async body => {
+    f.calls.push(['advanced', body]);
+    f.status.advanced.auxiliary_economy = body.auxiliary_economy;
+    return f.status;
+  };
+  const p = await f.open('models', 'two');
+  assert.match(p.json(), /🟢 148 ms · 100%/);
+  assert.match(p.json(), /关闭辅助任务省费/);
+  await p.tap('model', 'b');
+  assert.match(p.json(), /🔴 0%/);
+  await p.tap('group', 'other');
+  assert.match(p.json(), /首字 — · 成功率 0%/);
+  await p.tap('economy-off');
+  await p.tap('economy-off');
+  assert.match(p.json(), /开启辅助任务省费/);
+  assert.deepEqual(f.calls, [['advanced', { connection: secret, auxiliary_economy: false }]]);
+  assert.deepEqual(p.data(), { model: 'b', group: 'other', protocol: 'openai' });
+  f.status.preferences_write.connection = 'new';
+  await p.tap('economy-on');
+  assert.match(p.json(), /设置已变化/);
+  assert.equal(f.calls.length, 1);
+});

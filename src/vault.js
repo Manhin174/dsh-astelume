@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { BASE_URL, PATHS, PluginError, text, object, unwrap, ensure, normalizeBaseUrl, stringList } from './contract.js';
+import { advancedPatch } from './advanced.js';
+import { BASE_URL, PATHS, PluginError, text, object, unwrap, ensure, normalizeBaseUrl, stringList, mediaKind } from './contract.js';
 
 const LOCAL_RESET_TTL = 5 * 60 * 1000;
 // Observations may advance evidence, never erase a known result. Success labels
@@ -79,20 +80,29 @@ export class Vault {
     });
   }
   savePrefs(patch, expected) {
+    const clean = {};
+    for (const field of ['enabled_models', 'image_models', 'video_models', 'audio_models']) {
+      if (Object.hasOwn(patch, field)) clean[field] = patch[field] === null ? null : stringList(patch[field], 1000);
+    }
+    return this.#writePreferences(clean, expected, true);
+  }
+  saveAdvanced(patch, expected) {
+    // Device-local controls never advance the direct API-key whitelist CAS.
+    return this.#writePreferences(advancedPatch(patch), expected, false);
+  }
+  #writePreferences(clean, expected, versioned) {
     return this.mutate(async () => {
       await this.boundKey(expected);
-      const clean = {};
-      for (const field of ['enabled_models', 'image_models']) {
-        if (Object.hasOwn(patch, field)) clean[field] = patch[field] === null ? null : stringList(patch[field], 1000);
-      }
       await this.credentials.modifyRecord(this.recordKey, async r => {
         const data = r?.payload ?? {};
         if (expected.mode === 'env' ? data.api_key || (data.base_url ?? BASE_URL) !== BASE_URL : identity(data) !== identity(expected)) {
           throw new PluginError('CONNECTION_CHANGED', 409);
         }
-        const prefs = { ...data.prefs, ...clean, version: (data.prefs?.version ?? 0) + 1 };
+        const prefs = { ...data.prefs, ...clean };
+        if (versioned) prefs.version = (data.prefs?.version ?? 0) + 1;
         return { kind: 'grant', payload: { ...data, prefs } };
       });
+      await this.boundKey(expected);
       return this.readPrefs();
     });
   }
@@ -104,10 +114,15 @@ export class Vault {
   }
   async configured() { return Boolean(await this.record()); }
   async connectionIdentity() { const record = await this.record(); return record ? identity(record) : null; }
-  async imageAttempts() {
+  // Keep 0.3 reservations in place. Their implicit kind is image. Never return
+  // request/intent hashes or private grant fields from the durable ledger.
+  async mediaAttempts() {
     const record = await this.record();
-    return Object.values(object(record?.image_attempts) ? record.image_attempts : {}).map(({ attempt_id, state, id, created_at, updated_at }) =>
-      ({ attempt_id, state, ...(id ? { id } : {}), created_at, ...(updated_at ? { updated_at } : {}), replay_blocked: true }));
+    return Object.values(object(record?.image_attempts) ? record.image_attempts : {}).map(({ kind = 'image', attempt_id, state, id, created_at, updated_at }) =>
+      ({ kind: mediaKind(kind), attempt_id, state, ...(id ? { id } : {}), created_at, ...(updated_at ? { updated_at } : {}), replay_blocked: true }));
+  }
+  async imageAttempts() {
+    return (await this.mediaAttempts()).filter(row => row.kind === 'image').map(({ kind, ...rest }) => rest);
   }
   mutate(operation) {
     // Serialize this plugin's grant writes/deletes across the asynchronous steps.
@@ -126,7 +141,9 @@ export class Vault {
       });
     });
   }
-  reserveImageAttempt(attempt_id, request_hash, expected, intent_hash) {
+  reserveImageAttempt(attempt_id, request_hash, expected, intent_hash, kind = 'image') {
+    mediaKind(kind);
+    const code = kind.toUpperCase();
     ensure([attempt_id, request_hash, intent_hash].every(hash => /^[a-f0-9]{64}$/.test(hash)), 'INVALID_IMAGE_ATTEMPT');
     return this.mutate(async () => {
       let result;
@@ -136,13 +153,17 @@ export class Vault {
         const attempts = object(current.image_attempts) ? current.image_attempts : {};
         const prior = Object.values(attempts).find(item => item.intent_hash === intent_hash);
         if (prior) {
-          ensure(prior.request_hash === request_hash, 'IMAGE_INTENT_CONFLICT');
-          const { request_hash: _request, intent_hash: _intent, ...attempt } = prior;
-          result = { created: false, attempt }; return record;
+          ensure((prior.kind ?? 'image') === kind && prior.request_hash === request_hash, `${code}_INTENT_CONFLICT`);
+          const { attempt_id, state, id, created_at } = prior;
+          result = { created: false, attempt: { kind, attempt_id, state, created_at, ...(id ? { id } : {}) } };
+          return record;
         }
-        ensure(!Object.values(attempts).some(item => ['UNKNOWN', 'DISPATCHING'].includes(item.state)), 'IMAGE_UNKNOWN_ATTEMPT_FROZEN');
-        ensure(Object.keys(attempts).length < 512, 'IMAGE_ATTEMPT_CAPACITY');
-        const attempt = { attempt_id, request_hash, intent_hash, state: 'UNKNOWN', created_at: this.clock() };
+        const list = `${kind}_models`;
+        ensure(JSON.stringify(current.prefs?.[list] ?? null) === JSON.stringify(expected.prefs?.[list] ?? null), 'MEDIA_PREFERENCES_CHANGED');
+        ensure(!Object.values(attempts).some(item => ['UNKNOWN', 'DISPATCHING'].includes(item.state)), `${code}_UNKNOWN_ATTEMPT_FROZEN`);
+        ensure(!Object.hasOwn(attempts, attempt_id), `${code}_ATTEMPT_CONFLICT`);
+        ensure(Object.keys(attempts).length < 512, `${code}_ATTEMPT_CAPACITY`);
+        const attempt = { kind, attempt_id, request_hash, intent_hash, state: 'UNKNOWN', created_at: this.clock() };
         result = { created: true, attempt: { attempt_id, state: 'UNKNOWN', created_at: attempt.created_at } };
         return { ...record, payload: { ...current, image_attempts: { ...attempts, [attempt_id]: attempt } } };
       });
@@ -166,6 +187,7 @@ export class Vault {
         // A read must not create/rebind another device's local reservation.
         if (!old) return undefined;
         ensure(old.attempt_id === attempt_id, 'IMAGE_ATTEMPT_MISMATCH');
+        if (job.kind && (old.kind ?? 'image') !== job.kind) throw new PluginError('MEDIA_ATTEMPT_KIND_MISMATCH', 409);
         if (!Object.hasOwn(IMAGE_TRANSITIONS, old.state) || !IMAGE_TRANSITIONS[old.state].includes(job.state) ||
           job.state === 'NOT_SUBMITTED' && old.id !== undefined ||
           old.id !== undefined && job.id !== undefined && old.id !== job.id) throw new PluginError('IMAGE_ATTEMPT_CONFLICT', 409);

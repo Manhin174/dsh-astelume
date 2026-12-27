@@ -1,8 +1,13 @@
 import React from 'react';
 import { dictionaries } from './i18n.js';
 import { css } from './styles.js';
-import { formatQuota, request } from './api.js';
+import { broadcastStatus, createPrism } from './surface.js';
+import { describeCapability, healthIndicator, modelFamilies, usageChart } from './settings-view.js';
+import { routingEditor } from './routing-editor.js';
+import { formatQuota, lowBalance, request, routeHealth } from './api.js';
 
+const PagePrism = createPrism(React);
+const mediaKinds = ['image', 'video', 'audio'];
 const safeCode = code => typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,80}$/.test(code) ? code : 'HOST_OPERATION_FAILED';
 const selectedBy = (list, id) => list === null || list?.includes(id) === true;
 const checkedList = (items, list, id, checked) => items.filter(item => item === id ? checked : selectedBy(list, item));
@@ -14,19 +19,24 @@ export function Page({ t, view }) {
   const [error, setError] = React.useState(null);
   const [notice, setNotice] = React.useState(null);
   const [endpoint, setEndpoint] = React.useState('');
-  const [apiKey, setApiKey] = React.useState('');
+  const keyInput = React.useRef(null);
+  const [hasKey, setHasKey] = React.useState(false);
+  const clearKey = () => { if (keyInput.current) keyInput.current.value = ''; setHasKey(false); };
   const [draft, setDraft] = React.useState(null);
   const [filter, setFilter] = React.useState('');
   const [range, setRange] = React.useState('day');
   const [usage, setUsage] = React.useState(null);
   const [refreshIndex, setRefreshIndex] = React.useState(0);
-  const [proposal, setProposal] = React.useState('');
+  const [capability, setCapability] = React.useState('all');
+  const [focused, setFocused] = React.useState(null);
+  const [proposal, setProposal] = React.useState(null);
   const [proposalResult, setProposalResult] = React.useState(null);
-  const [routingMode, setRoutingMode] = React.useState('fixed');
-  const [routingGroups, setRoutingGroups] = React.useState('');
-  const [routingCustom, setRoutingCustom] = React.useState('{}');
-  const [routingCeiling, setRoutingCeiling] = React.useState('1');
-  const [routingRpm, setRoutingRpm] = React.useState('30');
+  const [routing, setRouting] = React.useState(null);
+  const [threshold, setThreshold] = React.useState(null);
+  const [release, setRelease] = React.useState(null);
+  const [review, setReview] = React.useState(null);
+  const reviewToken = React.useRef(null);
+  const endReview = React.useCallback(() => { reviewToken.current = null; setReview(null); }, []);
   const [confirmRevoke, setConfirmRevoke] = React.useState(false);
   const [localReset, setLocalReset] = React.useState(null);
   const [acknowledgeUnknown, setAcknowledgeUnknown] = React.useState(false);
@@ -45,21 +55,30 @@ export function Page({ t, view }) {
   const adopt = React.useCallback(value => {
     const previous = lastStatus.current;
     lastStatus.current = value;
+    broadcastStatus(value);
+    endReview();
+    if (value.routing?.version !== previous?.routing?.version) setProposalResult(null);
     if (previous?.base_url !== value.base_url || value.connected || value.pending) {
-      setEndpoint(value.base_url ?? ''); setApiKey('');
+      setEndpoint(value.base_url ?? ''); clearKey();
     }
     if (!previous?.connected || !value.connected || value.auth_mode !== previous.auth_mode ||
         value.preferences_write?.connection !== previous.preferences_write?.connection ||
         value.grant?.device_id !== previous.grant?.device_id) {
       setConfirmRevoke(false); setLocalReset(null); setAcknowledgeUnknown(false);
-      setDraft(null); setFilter(''); setUsage(null); setRange('day');
-      setProposal(''); setProposalResult(null); setRoutingMode('fixed'); setRoutingGroups('');
-      setRoutingCustom('{}'); setRoutingCeiling('1'); setRoutingRpm('30');
+      setDraft(null); setFilter(''); setUsage(null); setRange('day'); setCapability('all');
+      setProposal(null); setProposalResult(null); setRouting(null); setThreshold(null);
     }
     if (previous?.pending?.user_code !== value.pending?.user_code) setCopied(null);
     if (previous?.pending && !value.pending) setNotice(null);
     setState(value);
-  }, []);
+  }, [endReview]);
+
+  React.useEffect(() => {
+    if (!review) return;
+    const timer = setTimeout(() => { endReview(); setError('MEDIA_ENABLE_CONFIRMATION_REQUIRED'); },
+      Math.max(0, review.expires_at - Date.now()));
+    return () => clearTimeout(timer);
+  }, [review, endReview]);
 
   React.useEffect(() => {
     if (view === 'summary') return;
@@ -67,7 +86,7 @@ export function Page({ t, view }) {
     request('status', 'GET', undefined, controller.signal).then(next => {
       if (!controller.signal.aborted) adopt(next);
     }).catch(e => { if (!controller.signal.aborted) setError(safeCode(e.message)); });
-    return () => { controller.abort(); lifetime.current = null; };
+    return () => { controller.abort(); lifetime.current = null; reviewToken.current = null; };
   }, [adopt, view]);
 
   React.useEffect(() => {
@@ -103,7 +122,7 @@ export function Page({ t, view }) {
   }, [pending?.user_code, adopt, view]);
 
   React.useEffect(() => {
-    setUsage(null);
+    setUsage(null); setFocused(null);
     if (!canReadUsage || view === 'summary') return;
     const controller = new AbortController();
     request(`usage?range=${range}`, 'GET', undefined, controller.signal).then(result => {
@@ -127,14 +146,32 @@ export function Page({ t, view }) {
     if (activeAction.current || !signal || signal.aborted || state !== lastStatus.current) return;
     ++pollEpoch.current;
     activeAction.current = true; setBusy(true); setError(null); setNotice(null);
-    if (action === 'api-key' || action === 'start' || action === 'endpoint') setApiKey('');
+    if (action === 'update-check') setRelease(null);
+    if (review || action === 'media-enable/prepare') endReview();
+    if (action === 'api-key' || action === 'start' || action === 'endpoint') clearKey();
     try {
       const result = await request(action, method, body, signal);
       if (signal.aborted) return;
-      if (action === 'routing-proposal') {
+      if (action === 'media-enable/prepare') {
+        if (result.kind !== body.kind || result.connection !== body.connection || result.version !== body.version ||
+            result.snapshot !== body.snapshot || typeof result.confirmation !== 'string' || !result.confirmation ||
+            !Number.isSafeInteger(result.expires_at) || result.expires_at <= Date.now()) throw new Error('MEDIA_ENABLE_CONFIRMATION_REQUIRED');
+        const prepared = { ...body, expires_at: result.expires_at };
+        reviewToken.current = { review: prepared, confirmation: result.confirmation };
+        setReview(prepared);
+      } else if (action === 'media-enable/cancel') {
+        endReview();
+      } else if (action === 'update-check') {
+        const validVersion = value => typeof value === 'string' && /^\d+\.\d+\.\d+$/.test(value);
+        if (!validVersion(result?.current) || !validVersion(result.version) || typeof result.available !== 'boolean' ||
+            !/^[a-f0-9]{64}$/i.test(result.sha256) ||
+            result.github !== `dsh plugin --profile web add github:Manhin174/dsh-astelume#v${result.version}` ||
+            result.tgz !== `dsh plugin --profile web add https://astelume.cc.cd/astelume/dsh-astelume-${result.version}.tgz`) throw new Error('INVALID_RELEASE');
+        setRelease(result);
+      } else if (action === 'routing-proposal') {
         setProposalResult(result); setNotice('proposalReady');
       } else if (action === 'routing') {
-        setNotice('routingSaved'); setProposalResult(null);
+        setNotice('routingSaved'); setProposalResult(null); setProposal(null); setRouting(null);
         const next = await request('refresh', 'POST', {}, signal);
         if (!signal.aborted) adopt(next);
       } else if (action === 'local-reset/prepare') {
@@ -143,13 +180,14 @@ export function Page({ t, view }) {
         setLocalReset(null); setAcknowledgeUnknown(false);
       } else if (action === 'open') {
         setNotice(null);
-      } else if (!['site', 'recharge', 'invitations'].includes(action)) {
+      } else if (!['site', 'recharge', 'invitations', 'workbench', 'downloads'].includes(action)) {
         adopt(result);
         if (action === 'start' && result.browser_opened === false) setNotice('browserFallback');
         if (action === 'refresh') setRefreshIndex(index => index + 1);
         if (action === 'local-reset/confirm') setNotice('localResetDone');
         if (action === 'whitelist') setDraft(null);
-        if (['whitelist', 'image-settings', 'endpoint'].includes(action)) setNotice('saved');
+        if (action === 'advanced' && body.low_balance_usd !== undefined) setThreshold(null);
+        if (['whitelist', 'media-settings', 'advanced', 'endpoint'].includes(action)) setNotice('saved');
       }
     } catch (e) {
       if (signal.aborted) return;
@@ -157,7 +195,8 @@ export function Page({ t, view }) {
       if (action === 'forget') setConfirmRevoke(false);
       if (action === 'local-reset/confirm') { setLocalReset(null); setAcknowledgeUnknown(false); }
       if (action === 'whitelist') setDraft({ models: body.enabled_models });
-      if (['whitelist', 'image-settings', 'api-key', 'endpoint'].includes(action)) {
+      if (action === 'routing' || action === 'routing-proposal') setProposalResult(null);
+      if (['whitelist', 'media-settings', 'media-enable/prepare', 'advanced', 'routing', 'api-key', 'endpoint'].includes(action)) {
         // Reconcile an unknown write outcome once; never replay the request or the key.
         try {
           const next = await request('status', 'GET', undefined, signal);
@@ -170,7 +209,7 @@ export function Page({ t, view }) {
   const copy = async (kind, value) => {
     try {
       await globalThis.navigator.clipboard.writeText(value);
-      if (lastStatus.current?.pending?.user_code === pending.user_code) setCopied(kind);
+      if (lastStatus.current?.pending?.user_code === pending?.user_code) setCopied(kind);
     } catch { setError('CLIPBOARD_UNAVAILABLE'); }
   };
   const button = (key, onClick, disabled = busy, props = {}) => h('button', { type: 'button', disabled, onClick, ...props }, t(key));
@@ -184,8 +223,6 @@ export function Page({ t, view }) {
   const money = (value, unit) => formatQuota(typeof value === 'number' ? { amount: value } : value, unit, t('unknown'));
   const count = value => Number.isSafeInteger(value) ? value.toLocaleString() : t('unknown');
 
-  if (view === 'summary') return h('span', null, t('summary'));
-
   function usageOverview() {
     const totals = canReadUsage && usage?.range === range ? usage.totals : null;
     const spent = money(totals?.quota, usage?.quota_per_unit);
@@ -198,9 +235,10 @@ export function Page({ t, view }) {
           { key, 'aria-pressed': range === key })))),
       !canReadUsage ? muted('usageUnavailable') : !usage ? muted('loading') : !totals ? h('p', { className: 'ast-muted', role: 'status' },
         t('usageUnavailable'), usage.reason ? ` · ${safeCode(usage.reason)}` : null) : h(React.Fragment, null,
-        h('div', { className: 'ast-stat-grid' }, stat('spent', spent.primary, spent.native),
+        h('div', { className: 'ast-stat-grid ast-usage' }, stat('spent', spent.primary, spent.native),
           stat('tokens', count(tokens), `${t('input')}: ${count(totals.prompt_tokens)} · ${t('output')}: ${count(totals.completion_tokens)}`),
           stat('requests', count(totals.requests))),
+        usageChart(h, t, usage, focused, setFocused),
         shares.length ? h('div', { className: 'ast-list' }, h('h4', null, t('modelShare')), shares.map(item => {
           const share = totals.quota > 0 ? Math.min(100, Math.max(0, item.quota * 100 / totals.quota)) : 0;
           return h('div', { key: item.model, className: 'ast-share' },
@@ -241,35 +279,45 @@ export function Page({ t, view }) {
       const changed = endpoint.trim() !== (state.base_url ?? '');
       return stack(muted('connectNote'), row(button('connect', () => !changed && run('start', {}), busy || changed, { className: 'ast-main' })),
         changed && muted('saveEndpointFirst'),
-        h('details', { onToggle: e => { if (!e.currentTarget.open) setApiKey(''); } }, h('summary', null, t('useKey')),
+        h('details', { onToggle: e => { if (!e.currentTarget.open) clearKey(); } }, h('summary', null, t('useKey')),
           stack(muted('keyLimits'), h('code', { className: 'ast-url' }, state.base_url),
             h('label', { className: 'ast-field' }, t('keyLabel'), h('input', {
-              type: 'password', value: apiKey, autoComplete: 'off', spellCheck: false, disabled: busy,
-              onChange: e => setApiKey(e.target.value),
-            })), row(button('saveKey', () => !changed && apiKey.trim() && run('api-key', {
-              api_key: apiKey.trim(), base_url: state.base_url,
-            }, 'PUT'), busy || changed || !apiKey.trim())), muted('envNote'))));
+              type: 'password', ref: keyInput, autoComplete: 'off', spellCheck: false, disabled: busy,
+              onChange: e => setHasKey(Boolean(e.target.value.trim())),
+            })), row(button('saveKey', () => !changed && keyInput.current?.value.trim() && run('api-key', {
+              api_key: keyInput.current.value.trim(), base_url: state.base_url,
+            }, 'PUT'), busy || changed || !hasKey)), muted('envNote'))));
     }
     const balance = money(state.account?.balance, state.account?.quota_per_unit);
+    const low = !state.errors?.account && lowBalance(state.account, state.advanced?.low_balance_usd);
     return stack(row(h('strong', null, device ? state.account?.display_name ?? t('unknown') : t('keyLabel')),
       h('span', { className: 'ast-badge' }, t(`mode_${mode}`)),
       device && state.account?.group && h('span', { className: 'ast-muted' }, state.account.group)),
-      device ? row(stat('balance', balance.primary, balance.native), button('recharge', () => run('recharge')),
-        button('invitations', () => run('invitations'))) : muted('keyLimits'),
+      device ? h('div', { className: 'ast-balance' },
+        stat('balance', state.errors?.account ? t('unknown') : balance.primary, state.errors?.account ? null : balance.native),
+        row(button('recharge', () => run('recharge'), busy, { className: 'ast-main' }),
+          button('invitations', () => run('invitations')))) : muted('keyLimits'),
+      low && h('p', { className: 'ast-low', role: 'status' }, `${t('lowBalance')} $${state.advanced?.low_balance_usd ?? 1}`),
+      row(button('workbench', () => run('workbench')), button('downloads', () => run('downloads'))),
       device && muted('reward'), disconnect(), device && usageOverview());
   }
 
   const routes = state?.catalog ?? [];
-  const imageRows = device ? state.image_catalog ?? [] : [];
+  const mediaRows = device ? state.media_catalog ?? (state.image_catalog ?? []).map(item => ({ ...item, kind: 'image' })) : [];
   const config = state?.config?.config;
   const writable = Boolean(state?.connected && connection && state.preferences_write?.available && config && Number.isSafeInteger(state.config.version));
   const revision = { version: state?.config?.version, connection };
-  const models = [...new Set([...routes, ...imageRows].map(item => item.model))];
+  const families = React.useMemo(() => modelFamilies(routes, mediaRows, state), [state]);
+  const models = React.useMemo(() => [...families.values()].flat().map(item => item.id), [families]);
 
   function whitelist() {
     const enabled = draft ? draft.models : config?.enabled_models;
     const selected = models.filter(name => selectedBy(enabled, name));
-    const results = models.filter(name => name.toLowerCase().includes(filter.trim().toLowerCase()));
+    const query = filter.trim().toLowerCase();
+    const results = [...families].map(([vendor, members]) => [vendor, members.filter(item =>
+      (capability === 'all' || item.flags.has(capability)) &&
+      (item.id.toLowerCase().includes(query) || vendor.toLowerCase().includes(query)))])
+      .filter(([, members]) => members.length);
     const selection = config?.selection;
     const staleSelection = selection && (!selectedBy(config.enabled_models, selection.model) || !routes.some(item =>
       item.model === selection.model && item.group === selection.group && item.protocol === selection.protocol &&
@@ -285,91 +333,128 @@ export function Page({ t, view }) {
         value: filter, onChange: e => setFilter(e.target.value) }),
       button('showAll', () => save(null), busy || !writable), button('selectAll', () => save(models), busy || !writable || !models.length),
       button('clearAll', () => save([]), busy || !writable)),
-      results.length ? h('div', { className: 'ast-list' }, results.map(name => h('label', { key: name },
-        h('input', { type: 'checkbox', checked: selectedBy(enabled, name), disabled: busy || !writable,
-          onChange: e => save(checkedList(models, enabled, name, e.target.checked)) }), name))) : muted(models.length ? 'pickerNoMatch' : 'noRoutes'),
+      h('div', { className: 'ast-chips', role: 'group', 'aria-label': t('capabilityFilter') },
+        ['all', 'vision', 'reasoning', ...mediaKinds].map(feature => button(`filter_${feature}`, () => setCapability(feature), false,
+          { key: feature, className: 'ast-chip', 'aria-pressed': capability === feature }))),
+      results.length ? h('div', { className: 'ast-families' }, results.map(([vendor, members]) => {
+        const name = vendor === 'other' ? t('other') : vendor;
+        const ids = new Set(members.map(item => item.id));
+        const count = members.filter(item => selectedBy(enabled, item.id)).length;
+        const all = count === members.length;
+        const change = () => save(models.filter(id => ids.has(id) ? !all : selectedBy(enabled, id)));
+        return h('details', { key: vendor, open: true, className: 'ast-family' },
+          h('summary', null, name, h('span', { className: 'ast-badge' }, `${count} / ${members.length}`)),
+          h('div', { className: 'ast-vendor-links' },
+            button(all ? 'clearShown' : 'selectShown', change, busy || !writable,
+              { 'aria-label': `${name} · ${t(all ? 'clearShown' : 'selectShown')}` })),
+          h('div', { className: 'ast-list' }, members.map(item =>
+            h('label', { key: item.id },
+              h('input', { type: 'checkbox', checked: selectedBy(enabled, item.id), disabled: busy || !writable,
+                onChange: e => save(checkedList(models, enabled, item.id, e.target.checked)) }),
+              h('span', { className: 'ast-stretch' }, item.id),
+              h('span', { className: 'ast-flags' },
+                [...item.flags].map(feature => h('small', { key: feature }, t(`filter_${feature}`))),
+                [...item.health].map(([group, health]) => healthIndicator(h, t, group, health)))))));
+      })) : muted(models.length ? 'pickerNoMatch' : 'noRoutes'),
       staleSelection && !draft && row(button('clearUnavailableSelection', () => save(enabled === null ? null : selected), busy || !writable)));
   }
 
-  function media() {
-    const permitted = imageRows.filter(item => selectedBy(config?.enabled_models, item.model));
+  function mediaCard(kind) {
+    const tool = state[`${kind}_tool`];
+    const offers = mediaRows.filter(item => item.kind === kind);
+    const permitted = offers.filter(item => selectedBy(config?.enabled_models, item.model));
     const ids = permitted.map(item => item.id);
-    const selected = state.image_models == null ? null : ids.filter(id => state.image_models.includes(id));
+    const choices = state[`${kind}_models`];
+    const selected = choices == null ? null : ids.filter(id => choices.includes(id));
     const hasChoice = Boolean((selected ?? ids).length);
-    const enabled = config?.image_generation === true;
-    const allowed = writable && !draft && state.image_tool?.authorized === true;
-    const canSwitch = allowed && (enabled || hasChoice && state.image_tool.can_enable === true);
-    const update = (next, choices) => allowed && run('image-settings', { enabled: next, models: choices, ...revision }, 'PUT');
+    const enabled = config?.[`${kind}_generation`] === true;
+    const allowed = writable && !draft && tool?.authorized === true;
+    const canSwitch = enabled ? writable : allowed && hasChoice && tool.can_enable === true && Boolean(tool.snapshot);
+    const details = { kind, ...revision, snapshot: tool?.snapshot };
+    const reviewing = review?.kind === kind;
+    const trusted = event => event?.isTrusted === true;
     const toggle = event => {
-      const next = event.target.checked;
-      // A catalog refresh, checkbox edit, or synthetic change must not opt the user into spending.
-      if (!canSwitch || next === enabled || (next && event.isTrusted !== true)) return;
-      return update(next, selected);
+      if (busy || review || !trusted(event) || !canSwitch || event.target.checked === enabled) return;
+      if (!enabled) return run('media-enable/prepare', { ...details, models: selected });
+      return run('media-settings', { ...details, enabled: false, models: selected }, 'PUT');
     };
-    const choose = (id, checked) => {
-      const choices = checkedList(ids, selected, id, checked);
-      return update(enabled && hasChoice && choices.length > 0, choices);
+    const choose = (id, event) => {
+      if (busy || review || !trusted(event) || !allowed) return;
+      const models = checkedList(ids, selected, id, event.target.checked);
+      return run('media-settings', { ...details, enabled: enabled && hasChoice && models.length > 0, models }, 'PUT');
     };
-    return h('section', { className: 'ast-card' }, heading('media', h('label', null,
-      h('input', { type: 'checkbox', role: 'switch', 'aria-label': t('enableImages'), checked: enabled, disabled: busy || !canSwitch,
-        onChange: toggle }), t(enabled ? 'imageEnabled' : 'imageDisabled'))),
-      h('p', null, t('enableImagesNote')), muted('mediaNote'),
-      !writable && muted(state.preferences_write?.reason === 'CATALOG_SCOPE_REQUIRED' ? 'imagePreferencesScope' : 'imagePreferencesUnavailable'),
-      draft && muted('imagePreferencesDraft'), !hasChoice && permitted.length > 0 && muted('selectImage'),
-      permitted.length ? h('div', { className: 'ast-list', 'aria-label': t('imageCatalog') }, permitted.map(item =>
-        h('label', { key: item.id }, h('input', { type: 'checkbox', checked: selectedBy(selected, item.id), disabled: busy || !allowed,
-          value: item.id, onChange: e => choose(item.id, e.target.checked) }),
-        h('span', { className: 'ast-stretch' }, [item.model, item.group, item.mode].filter(Boolean).join(' · ')),
-        h('small', { className: 'ast-muted' }, item.max_quota == null ? t('priceUnknown') : `≤ ${money(item.max_quota, state.account?.quota_per_unit).primary}`))))
-        : muted(imageRows.length ? 'enableModelFirst' : 'imageUnavailable'));
+    const confirm = event => {
+      if (busy || !trusted(event) || !reviewing || !canSwitch || enabled ||
+          reviewToken.current?.review !== review || review.expires_at <= Date.now() || review.version !== revision.version ||
+          review.connection !== connection || review.snapshot !== tool?.snapshot) return;
+      return run('media-settings', { ...details, enabled: true, models: review.models,
+        confirmation: reviewToken.current.confirmation }, 'PUT');
+    };
+    const description = item => {
+      const amount = money(item.max_quota, state.account?.quota_per_unit);
+      if (item.max_quota == null) return t('priceUnknown');
+      return `≤ ${amount.primary}${amount.native ? ` · ${amount.native}` : ''}`;
+    };
+    return h('section', { key: kind, className: 'ast-media', 'data-kind': kind },
+      h('div', { className: 'ast-card-hdr' }, h('h4', null, t(`media_${kind}`)),
+        h('label', { className: 'ast-control' },
+          h('input', { type: 'checkbox', role: 'switch', 'aria-label': t(`enable_${kind}`), checked: enabled,
+            disabled: busy || Boolean(review) || !canSwitch, onChange: toggle }), t(enabled ? 'enabled' : 'disabled'))),
+      row(h('span', { className: `ast-badge ${tool?.available ? 'ast-badge-ok' : ''}` },
+        t(tool?.available ? 'toolReady' : tool?.authorized ? 'authorized' : 'unauthorized')),
+      h('small', null, `${selected?.length ?? ids.length} / ${offers.length}`)),
+      reviewing && h('div', { className: 'ast-review ast-stack', role: 'group', 'aria-label': t('review') },
+        h('strong', null, t(`confirm_${kind}`)), muted('paidNote'),
+        h('ul', null, permitted.filter(item => selectedBy(review.models, item.id)).map(item =>
+          h('li', { key: item.id }, `${item.model} · ${item.group} · ${item.mode} · ${description(item)}`))),
+        row(button(`confirm_${kind}`, confirm, busy || !canSwitch, { className: 'ast-main' }),
+          button('cancelReview', () => reviewToken.current?.review === review &&
+            run('media-enable/cancel', { confirmation: reviewToken.current.confirmation })))),
+      permitted.length > 0 && !hasChoice && muted('selectOffer'),
+      permitted.length ? h('div', { className: 'ast-list', 'aria-label': t(`media_${kind}`) },
+        permitted.map(item => h('label', { key: item.id },
+          h('input', { type: 'checkbox', checked: selectedBy(selected, item.id), value: item.id,
+            disabled: busy || Boolean(review) || !allowed, onChange: e => choose(item.id, e) }),
+          h('span', { className: 'ast-offer' },
+            h('strong', null, [item.model, item.group, item.mode].filter(Boolean).join(' · ')),
+            h('small', { className: 'ast-price' }, description(item)),
+            h('small', { className: 'ast-muted' }, describeCapability(item, t))))))
+        : muted(offers.length ? 'allowModel' : 'noCapability'));
   }
 
-  function routing() {
-    const groups = [...new Set([...routes.map(item => item.group), ...Object.values(state.routing?.authorization?.model_groups ?? {}).flat()])];
-    const active = routingGroups.split(',').map(v => v.trim()).filter(Boolean);
-    const writableRoute = state.routing_write?.available === true && Boolean(state.routing?.authorization);
-    const toggle = group => setRoutingGroups(routingMode === 'fixed' ? group :
-      (active.includes(group) ? active.filter(name => name !== group) : [...active, group]).join(', '));
-    const load = () => {
-      const policy = state.routing.policy;
-      setRoutingMode(policy?.mode ?? 'fixed'); setRoutingGroups((policy?.groups ?? []).join(', '));
-      setRoutingCustom(JSON.stringify(policy?.model_groups ?? {}, null, 2));
-      setRoutingCeiling(String(policy?.max_group_ratio ?? state.routing.authorization.max_group_ratio ?? 1));
-      setRoutingRpm(String(policy?.max_requests_per_minute ?? 30));
-    };
-    const save = () => {
-      try {
-        return run('routing', {
-          version: state.routing.version, mode: routingMode, groups: routingMode === 'custom' ? [] : active,
-          model_groups: routingMode === 'custom' ? JSON.parse(routingCustom) : {},
-          max_group_ratio: Number(routingCeiling), max_requests_per_minute: Number(routingRpm),
-          auto_failover: routingMode !== 'fixed', include_future_models: false,
-        }, 'PUT');
-      } catch { setError('INVALID_JSON'); }
-    };
-    const submit = write => {
-      try { return write ? run('routing', JSON.parse(proposal), 'PUT') : run('routing-proposal', JSON.parse(proposal)); }
-      catch { setError('INVALID_JSON'); }
-    };
-    return h('details', null, h('summary', null, t('routing')), stack(
-      state.routing?.legacy && muted('legacy'), muted('routingFields'), muted('legacyReset'), muted('policyNote'),
-      writableRoute ? stack(row(button('loadRouting', load)),
-        h('label', { className: 'ast-field' }, t('routingMode'),
-          h('select', { value: routingMode, disabled: busy, onChange: e => setRoutingMode(e.target.value) },
-            ['fixed', 'auto', 'custom'].map(key => h('option', { key, value: key }, t(key))))),
-        routingMode === 'custom'
-          ? h('label', { className: 'ast-field' }, t('customGroups'), h('textarea', { value: routingCustom, disabled: busy, onChange: e => setRoutingCustom(e.target.value) }))
-          : stack(groups.length > 0 && h('div', { className: 'ast-chips', role: 'group', 'aria-label': t('routingGroupsSelect') }, groups.map(group =>
-            h('button', { key: group, type: 'button', disabled: busy, className: 'ast-chip', 'aria-pressed': active.includes(group), onClick: () => toggle(group) }, group))),
-          h('label', { className: 'ast-field' }, t('groups'), h('input', { value: routingGroups, disabled: busy, onChange: e => setRoutingGroups(e.target.value) }))),
-        h('div', { className: 'ast-stat-grid' },
-          h('label', { className: 'ast-field' }, t('ceiling'), h('input', { type: 'number', min: 0, max: state.routing.authorization.max_group_ratio, step: 'any', value: routingCeiling, disabled: busy, onChange: e => setRoutingCeiling(e.target.value) })),
-          h('label', { className: 'ast-field' }, t('rpm'), h('input', { type: 'number', min: 1, max: 10000, value: routingRpm, disabled: busy, onChange: e => setRoutingRpm(e.target.value) }))),
-        row(button('routingWrite', save)), muted('routingWriteNote')) : muted('routingRejected'),
-      h('pre', null, JSON.stringify(state.routing, null, 2)),
-      h('label', { className: 'ast-field' }, t('proposal'), h('textarea', { value: proposal, onChange: e => { setProposal(e.target.value); setProposalResult(null); }, spellCheck: false, disabled: busy })),
-      row(button('validateProposal', () => submit(false), busy || !proposal), button('applyProposal', () => submit(true), busy || !proposal || !writableRoute)),
-      proposalResult && h('pre', null, JSON.stringify(proposalResult, null, 2))));
+  function media() {
+    return h('section', { className: 'ast-card' }, heading('media'), muted('mediaNote'), muted('priceNote'),
+      !writable && muted(state.preferences_write?.reason === 'CATALOG_SCOPE_REQUIRED' ? 'imagePreferencesScope' : 'imagePreferencesUnavailable'),
+      draft && muted('imagePreferencesDraft'),
+      h('div', { className: 'ast-media-grid' }, mediaKinds.map(mediaCard)));
+  }
+
+  function costControls() {
+    const value = state.advanced;
+    const blocked = busy || !connection || !value;
+    const save = fields => !blocked && run('advanced', { connection, ...fields }, 'PUT');
+    const toggle = name => h('label', { className: 'ast-control' },
+      h('input', { type: 'checkbox', role: 'switch', checked: value?.[name] !== false, disabled: blocked,
+        onChange: e => save({ [name]: e.target.checked }) }), t(name));
+    const limit = threshold ?? value?.low_balance_usd ?? 1;
+    return h('div', { className: 'ast-block ast-stack' }, h('h4', null, t('savings')),
+      toggle('anthropic_cache'), muted('cacheNote'), toggle('auxiliary_economy'), muted('economyNote'),
+      device && row(h('label', { className: 'ast-field' }, t('threshold'),
+        h('input', { type: 'number', value: limit, disabled: blocked, min: 0, max: 1000000, step: 'any',
+          onChange: e => setThreshold(e.target.value) })),
+      button('saveThreshold', () => save({ low_balance_usd: Number(limit) }), blocked || threshold === null ||
+        limit === '' || !Number.isFinite(Number(limit)) || Number(limit) < 0 || Number(limit) > 1000000)),
+      device && muted('thresholdNote'));
+  }
+
+  function updates() {
+    return h('div', { className: 'ast-block ast-stack' }, heading('updates', button('checkUpdate', () => run('update-check'))),
+      muted('updateNote'), release && h('div', { className: 'ast-stack', role: 'status' },
+        h('p', null, `${t(release.available ? 'updateAvailable' : 'upToDate')} · v${release.current} → v${release.version}`),
+        h('code', { className: 'ast-url' }, `SHA-256 ${release.sha256}`),
+        release.available && ['github', 'tgz'].map(key => h('div', { key, className: 'ast-code-box' },
+          h('code', { className: 'ast-url ast-stretch' }, release[key]),
+          button(copied === key ? 'copied' : `copy_${key}`, () => copy(key, release[key]))))));
   }
 
   function diagnostics() {
@@ -381,31 +466,47 @@ export function Page({ t, view }) {
       device && state.grant && stack(h('small', null, `${t('grantedScopes')}: ${state.grant.scopes?.join(', ') ?? t('unknown')}`),
         h('small', null, `${t('expiresAt')}: ${state.grant.expires_at ? new Date(state.grant.expires_at * 1000).toLocaleString() : t('unknown')}`)),
       muted('catalogNote'), h('div', { className: 'ast-table' }, h('table', null,
-        h('thead', null, h('tr', null, ['model', 'group', 'protocol', 'ratio', 'evidence'].map(key => h('th', { key }, t(key))))),
-        h('tbody', null, routes.map(item => h('tr', { key: item.id }, [item.model, item.group, item.protocol, item.ratio ?? t('unknown'), item.protocol_evidence]
+        h('thead', null, h('tr', null, ['model', 'group', 'protocol', 'ratio', 'health', 'evidence'].map(key => h('th', { key }, t(key))))),
+        h('tbody', null, routes.map(item => h('tr', { key: item.id }, [item.model, item.group, item.protocol, item.ratio ?? t('unknown'), healthIndicator(h, t, item.group, routeHealth(state, item.model, item.group)) ?? '—', item.protocol_evidence]
           .map((value, i) => h('td', { key: i }, value))))))),
-      device && imageRows.length > 0 && stack(muted('imageCatalogNote'), h('div', { className: 'ast-list' }, imageRows.map(item =>
-        h('div', { key: item.id }, h('strong', null, `${item.model} · ${item.group} · ${item.mode}`),
-          h('p', { className: 'ast-muted' }, `${item.sizes?.join(', ')} · ${t('imageQuality')}: ${item.qualities?.join(', ') || t('nativeDefault')} · ${t('imageCount')}: ${item.counts?.join(', ')} · ${t('imageReference')}: ${item.max_reference_images} · ${t('imageMask')}: ${item.supports_mask ? '✓' : '—'}`),
-          h('p', { className: 'ast-muted' }, `${t('price')}: ${item.pricing_mode} · ${item.max_quota ?? t('unknown')} SITE_QUOTA · ${item.pricing_source}`)))), muted('imageUse')),
-      device && Boolean(state.image_attempts?.length) && stack(h('h4', null, t('imageAttempts')), h('pre', null, JSON.stringify(state.image_attempts, null, 2)))));
+      device && mediaRows.length > 0 && stack(muted('imageCatalogNote'), h('div', { className: 'ast-list' }, mediaRows.map(item =>
+        h('div', { key: item.id }, h('strong', null, `${item.kind} · ${item.model} · ${item.group} · ${item.mode}`),
+          h('p', { className: 'ast-muted' }, describeCapability(item, t)),
+          h('p', { className: 'ast-muted' }, `${t('price')} · ${item.max_quota ?? t('unknown')} SITE_QUOTA · ${item.pricing_source ?? t('unknown')}`)))), muted('imageUse')),
+      device && Boolean(state.media_attempts?.length ?? state.image_attempts?.length) &&
+        stack(h('h4', null, t('imageAttempts')), h('pre', null, JSON.stringify((state.media_attempts ?? state.image_attempts)
+          .map(({ kind, attempt_id, state, id }) => ({ kind, attempt_id, state, id })), null, 2)))));
   }
 
   function advanced() {
     const locked = Boolean(state.connected || pending);
     const changed = endpoint.trim() && endpoint.trim() !== state.base_url;
-    return h('details', { className: 'ast-divider' }, h('summary', null, t('advanced')), stack(
+    return h('details', { className: 'ast-card ast-advanced' }, h('summary', null, t('advanced')), stack(
+      state.connected && costControls(),
+      device && routingEditor(h, t, { state, busy, run, setError, draft: routing, setDraft: setRouting, proposal, setProposal,
+        result: proposalResult, clearResult: () => setProposalResult(null) }),
+      updates(),
       h('label', { className: 'ast-field' }, t('endpoint'), h('input', { type: 'url', value: endpoint, disabled: busy || locked,
-        autoComplete: 'off', spellCheck: false, onChange: e => { setEndpoint(e.target.value); setApiKey(''); } })),
+        autoComplete: 'off', spellCheck: false, onChange: e => { setEndpoint(e.target.value); clearKey(); } })),
       muted(locked ? 'endpointLocked' : 'endpointNote'),
       !locked && row(button('saveEndpoint', () => changed && run('endpoint', { base_url: endpoint.trim() }, 'PUT'), busy || !changed)),
       row(button('localStatus', () => run('status', undefined, 'GET')), button('site', () => run('site'))),
       pending?.requested_scopes && h('small', null, `${t('requestedScopes')}: ${pending.requested_scopes.join(', ')}`),
-      device && routing(), state.connected && diagnostics()));
+      state.connected && diagnostics()));
   }
 
+  // A cursor moving across usage buckets should never rebuild the full model
+  // table, media routes or policy editor on each pointer event.
+  const modelList = React.useMemo(() => state?.connected && whitelist(),
+    [state, t, busy, review, draft, filter, capability]);
+  const mediaList = React.useMemo(() => device && media(), [state, t, busy, review, draft]);
+  const controls = React.useMemo(() => state && advanced(),
+    [state, t, busy, review, routing, proposal, proposalResult, threshold, release, copied, endpoint]);
+  if (view === 'summary') return h('span', null, t('summary'));
   return h('div', { className: 'dsh-astelume', 'aria-busy': busy }, h('style', null, css),
-    h('section', { className: 'ast-card' }, heading('account', row(
+    h('section', { className: 'ast-card ast-account' },
+      h('div', { className: 'ast-card-hdr' }, row(h(PagePrism, { size: 34, active: Boolean(state?.connected) }),
+        h('h3', null, t('title'))), row(
       h('span', { className: `ast-badge ${state?.connected ? 'ast-badge-ok' : ''}` }, t(state?.connected ? 'connected' : 'disconnected')),
       state?.connected && button('refresh', () => run('refresh')))),
     account(), !state && error && row(button('localStatus', () => run('status', undefined, 'GET'))),
@@ -416,5 +517,5 @@ export function Page({ t, view }) {
     notice && h('p', { role: 'status', className: 'ast-notice' }, t(notice)),
     state?.errors && Object.keys(state.errors).length > 0 && h('div', { role: 'alert', className: 'ast-alert' }, t('problems'),
       h('ul', null, Object.entries(state.errors).map(([key, value]) => h('li', { key }, `${key}: ${safeCode(value)}`))))),
-    state?.connected && whitelist(), device && media(), state && advanced());
+    modelList, mediaList, controls);
 }

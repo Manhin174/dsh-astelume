@@ -1,77 +1,72 @@
-# Astelume for DSH (`dsh-astelume`)
+# Astelume for DSH · v0.4.0
 
-English | [中文](README.zh.md)
+[简体中文](README.zh.md) · [Astelume](https://astelume.cc.cd) · [Web Workbench](https://astelume.cc.cd/client/) · [Client downloads](https://astelume.cc.cd/downloads/client/)
 
-Independent, zero-dependency DeepSeek Harness (DSH) Host/Client provider plugin for [Astelume](https://astelume.cc.cd), supporting **DSH `0.3.x` and `0.2.x`**, one-click PKCE device authorization (plus optional API Key / `ASTELUME_API_KEY` fallback), non-intrusive DSH 0.3 model-menu group/protocol selection, optional `dsh-unified-model` integration, DSH Go native panels, day/week/month usage overview, vision input, and image tools.
+Connect a DSH session to Astelume, choose a model and billing group, and review costs before turning on paid media tools. The plugin targets **DSH 0.4.x** and Node.js **24.9.0+**. It also supports DSH 0.3.x, DSH Go panels and a basic 0.2.x fallback starting at 0.2.2-rc.1. The optional `dsh-unified-model` picker supports 0.7.x and 0.9.x. DSH supplies the runtime peers. The plugin has no third-party runtime dependencies.
 
-## Key Features
+## Install or upgrade
 
-- **One-Click Device Authorization & API Key Fallback**: Click **Connect Astelume** in **Settings → Astelume** (DSH 0.3) or Plugin Settings (DSH 0.2) to request standard scopes and launch your system browser directly to the prefilled authorization page (`verification_uri_complete`), with copyable link & code fallback for headless/remote environments. Power users can alternatively paste an ordinary API Key or set `ASTELUME_API_KEY` (default official endpoint only).
-- **DSH 0.3 & 0.2 Dual Compatibility**:
-  - **Host WebServer**: Automatically uses DSH 0.3 native `auth: 'required'` (`server.authorize`/`authPolicy`) and falls back to DSH 0.2 `connection.requestRejection` + Origin checks, strictly failing closed (`503 HOST_AUTH_UNAVAILABLE`) if neither is present.
-  - **Settings & Model Picker**: Registers top-level `settings.section` (`Astelume`) on DSH 0.3 alongside `plugins.bundle.config` on DSH 0.2. In the composer, seamlessly integrates with optional `dsh-unified-model`, falls back to DSH 0.3 native `conversation.input.model.options` / `.pane` group & protocol menus without hijacking other plugins, and preserves the standalone multi-level picker on DSH 0.2.
-- **3-Card Minimal Settings + Usage Overview**:
-  1. **Account & Connection**: Balance (`quota_per_unit` + native `SITE_QUOTA`), recharge/invitation shortcuts, safe disconnect, and **Day / Week / Month** spending, token, request, and per-model share overview.
-  2. **Model Visibility**: Search + instant-save whitelist (`replace()` updates DSH immediately).
-  3. **Image Generation**: Single trusted switch + authorized image model/group checkboxes (agent tools can never turn paid image spending on).
-  4. **Advanced (Collapsed)**: Custom HTTPS/loopback service URL (locked while connected so credentials never cross origins), scoped routing policy editor, diagnostics, and local-only recovery.
-- **4-Protocol Streaming, Vision & Session Affinity**: Supports `openai`, `openai-response`, `anthropic`, and `gemini` with `X-Astelume-Group` narrowing, per-session channel affinity (`sessionId` → `prompt_cache_key` / `metadata.user_id` / `X-Session-Id`), deterministic 64-char `wireCallId` normalization, Gemini JSON Schema sanitization, Anthropic `redacted_thinking` replay, and multimodal vision input.
-- **DSH Go Native Panels**: Automatically registers `account` (connect/code/balance/usage/disconnect) and `models` (per-session model/group/protocol switching) sheets when running on a DSH Go host.
+Use **GitHub** or the **official Astelume TGZ**. There is no public npm release. The examples target the `web` profile. In the DSH CLI, put `--profile` before `add` and change `web` to the profile you use. DSH Desktop manages its own profile through the application.
 
----
+### GitHub tag
 
-## Requirements
-
-- **DSH**: `>= 0.2.2-rc.1` (recommended `0.3.0-rc` or newer)
-- **Node.js**: `>= 24.9.0`
-- **Astelume Account**: [https://astelume.cc.cd](https://astelume.cc.cd)
-
----
-
-## Installation
-
-### Option 1: GitHub (recommended)
-
-In DSH **Plugins**, enter `github:Manhin174/dsh-astelume#v0.3.0`. This version is not published to the npm registry.
-
-Or run the command for your DSH version:
-
-```bash
-# DSH 0.3
-dsh plugin add github:Manhin174/dsh-astelume#v0.3.0
-# DSH 0.2 (web profile)
-dsh plugin --profile web add github:Manhin174/dsh-astelume#v0.3.0
+```sh
+dsh plugin --profile web add github:Manhin174/dsh-astelume#v0.4.0
 ```
 
-### Option 2: Local TGZ
+### Official archive
 
-Download [dsh-astelume-0.3.0.tgz](https://astelume.cc.cd/astelume/dsh-astelume-0.3.0.tgz) from Astelume or [GitHub Releases](https://github.com/Manhin174/dsh-astelume/releases/tag/v0.3.0). Verify the SHA-256 against the release checksums, then run from the download directory:
-
-```bash
-dsh plugin --profile web add ./dsh-astelume-0.3.0.tgz
+```sh
+dsh plugin --profile web add https://astelume.cc.cd/astelume/dsh-astelume-0.4.0.tgz
 ```
 
----
+To verify before installing, download the [v0.4.0 archive](https://astelume.cc.cd/astelume/dsh-astelume-0.4.0.tgz). Compare its SHA-256 with the matching [GitHub release](https://github.com/Manhin174/dsh-astelume/releases/tag/v0.4.0) or the [official manifest](https://astelume.cc.cd/astelume/dsh-release.json) when its `version` is `0.4.0`. In PowerShell, use `Get-FileHash -Algorithm SHA256 .\dsh-astelume-0.4.0.tgz`. Install the verified file with `dsh plugin --profile web add (Resolve-Path -LiteralPath .\dsh-astelume-0.4.0.tgz).Path`.
 
-## 3-Step Quickstart
+**Advanced settings → Check for updates** reads the official manifest only when requested. It displays the version, SHA-256 and copyable upgrade commands. It sends no account credentials and never installs an update. Restart DSH if hot reload is disabled.
 
-1. Install `dsh-astelume` and restart DSH (if HMR is off).
-2. Open **Settings → Astelume** (DSH 0.3) or **Plugins → Astelume** (DSH 0.2) and click **Connect Astelume**.
-3. Confirm the matching code in the opened browser tab and approve — DSH connects automatically with all your usable groups ready to pick in the model menu.
+## Connect and choose a route
 
-> **Using an Ordinary API Key / `ASTELUME_API_KEY`**: Expand **Use an API key instead** (or export `ASTELUME_API_KEY` on the Host for `https://astelume.cc.cd`). Ordinary keys support chat, vision, and local model whitelists; device-only features (balance, day/week/month usage, image tools, and device routing) stay isolated to PKCE device grants.
+1. Open **Settings → Astelume**. On older hosts, open the Astelume plugin settings. Select **Connect Astelume** and compare the displayed code with the browser approval page. A link and user code are available for remote hosts.
+2. Review the requested permissions. Device authorization uses PKCE and a dedicated credential. Access depends on granted scopes, token limits, approved groups and the current server policy. Account, catalog, media and routing permissions are independent.
+3. Filter the model list by vendor, name or capability. **Show all** includes future models. Selecting the current catalog creates a fixed list. Choose a model, group, protocol and supported reasoning level in the composer. A session choice stays local to that session.
+4. Review the multiplier and observed health. In **Advanced settings**, order groups, adjust per-model rules, ratio and request limits, or inspect the JSON proposal. Saving a routing policy needs `routing:write` and a matching server version. Refresh a stale proposal before saving again.
 
----
+An ordinary API key supports chat, available vision models and a local model list. You can paste one in settings or set `ASTELUME_API_KEY` on the host for the official endpoint only. Account usage, device routing and media tools require a suitable device grant. Keep credentials out of prompts. Disconnect normally to revoke a device. If you disconnect locally after a failed revocation, check and revoke the old device on the website.
 
-## Development & Verification
+## Costs and streaming
 
-```bash
-npm run build                        # Assemble client.js from src/client/*
-npm run check                        # Syntax check all JS/MJS files & verify zero bundle drift
-npm test                             # Run Node built-in test suite
-npm pack --ignore-scripts --dry-run  # Preview npm tarball file list
+- The account card shows native usage for 24 hours, 7 days or 30 days. Hover a chart bar for its period, amount, tokens and requests. The low-balance reminder defaults to USD 1. Set it to 0 to disable it. Invitation credit is subject to the site's eligibility rules.
+- The adapter streams OpenAI Chat, OpenAI Responses, Anthropic and Gemini. DSH 0.4 binds each call to its credential and route snapshot. The host can fit the output cap and offload older images to meet request budgets. Files become deterministic read-only handles containing name, byte count and path. The plugin does not open those paths.
+- Anthropic caching defaults on. At most four ephemeral breakpoints cover a long system prompt, the last tool definition and up to two stable history blocks. Disable it in Advanced settings if a channel rejects cache controls. Cache hits and savings depend on the supplier.
+- Background requests marked with `purpose` bypass conversation reasoning defaults. The optional economy setting prefers a healthy lower-ratio route within the approved policy. These calls leave session choices unchanged.
+- Each model and group keeps up to 20 recent observations in memory, across at most 256 pairs. Dots summarize success and first-token latency. A 429 or server error may suggest a healthy alternative. The adapter makes **zero automatic paid retries**.
+- Native DSH controls keep the team icon and support continuable subagents. With `dsh-unified-model@0.9.2` the composer forwards the host's Agent Teams control, reasoning slider and structured billing group. DSH Go exposes usage and manual update checks in **Account**, and routing, health and the auxiliary economy setting in **Models**.
+
+## Paid media and recovery
+
+Image, video and audio start **off**. Each requires its own user confirmation in Settings, bound to the connection, config version and capability snapshot. Enabling images leaves video and audio unchanged. A paid tool appears only while its switch is on and the selected capabilities are authorized and current. An agent cannot enable a paid switch. A previous 0.3 configuration keeps its image preference.
+
+| Tools | Purpose |
+| --- | --- |
+| `astelume_settings` | Read settings, `read_usage` with `day`, `week` or `month`, `read_health`, refresh, save preferences, propose or save authorized routing |
+| `astelume_media_catalog` | Inspect current offers, optionally by `image`, `video` or `audio` |
+| `astelume_media_get`, `astelume_media_attempt` | Read an existing job by numeric `id` or check a SHA-256 `attempt_id` |
+| `astelume_image_catalog`, `astelume_image_get`, `astelume_image_attempt` | Image-only compatibility tools |
+| `astelume_image_generate`, `astelume_video_generate`, `astelume_audio_generate` | Submit a single explicitly requested job for the enabled kind |
+
+Read the catalog before submitting. Use an exact `capability_id`, a stable `intent_id` and only listed parameters. Video duration, reference images, speech voices, output formats and speeds depend on the offer. A bounded `max_quota` is a ceiling in native units. A `native_usage` offer has no independent total bound. Missing settlement data means unknown. Catalog availability does not prove supplier success.
+
+A submission reserves its attempt before transport. Keep the returned `attempt_id` and job ID. For an asynchronous job, poll `astelume_media_get`. After a timeout or unknown outcome, use `astelume_media_attempt` and **never submit again or create a replacement intent**. An absent job does not prove that no charge occurred. Recovery remains available after switching off generation, subject to the original device authorization.
+
+Images use `saveImages`. Video and audio use the host's `saveFiles` or the RC's `saveFile`. If storage is unavailable, the result gives a read-only retrieval hint. Downloads use approved MIME types and a 32 MiB limit per artifact. All tools are independent of the shell execution host.
+
+## Verify the GitHub source checkout
+
+```sh
+npm run build
+npm run check
+npm test
+npm pack --ignore-scripts --dry-run
 ```
 
-### Verification Boundaries
-
-This package contains no auto-deployment or paid-request test scripts and never reads or modifies `dsh-neartoken`. Offline unit tests verify Host, Client, DSH 0.2/0.3 mocks, and DSH Go view-v2 projections; live DSH Desktop / DSH Go rendering requires running inside the actual host app.
+The build assembles `client.js` from `src/client/`. Checks detect bundle drift and syntax errors. Tests use local fixtures and require no gateway account. Desktop and mobile rendering, live deployment and paid supplier behavior require separate acceptance.

@@ -60,11 +60,16 @@ export function catalogFromCatalog(value) {
 }
 export function routeAllowed(row, document, rows = []) {
   if (!document || row.group === 'auto' || !Number.isFinite(row.ratio) || row.ratio < 0) return false;
+  // A device grant is an independent upper bound. Its zero is literal,
+  // whereas a policy ceiling of zero anchors to the first group's ratio.
+  const grant = document.authorization;
+  if (grant && (!grant.models.includes(row.model) || !grant.model_groups[row.model]?.includes(row.group) ||
+      row.ratio > grant.max_group_ratio || document.expires_at && document.expires_at * 1000 <= Date.now())) return false;
   if (document.legacy && document.policy === null) return true;
   const policy = document.policy;
   if (!policy) return false;
   const groups = policy.mode === 'custom' ? policy.model_groups[row.model] : policy.groups;
-  if (!groups?.includes(row.group) || policy.auto_failover === false && row.group !== groups[0]) return false;
+  if (!Array.isArray(groups) || !groups.includes(row.group) || policy.auto_failover === false && row.group !== groups[0]) return false;
   if (policy.include_future_models === false && !policy.authorized_models?.includes(row.model)) return false;
   let ceiling = Object.hasOwn(policy.model_max_group_ratios ?? {}, row.model)
     ? policy.model_max_group_ratios[row.model] : policy.max_group_ratio;

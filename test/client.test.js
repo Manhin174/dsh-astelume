@@ -78,12 +78,13 @@ test('image switch requires trusted human toggle and disables safely on missing 
   const snapshot = () => ({ connected: true, auth_mode: 'device', base_url: 'https://astelume.cc.cd',
     config: allowed ? { version: 4, config: { enabled_models: null, selection: null, image_generation: enabled } } : null,
     preferences_write: { available: allowed, reason: allowed ? null : 'CATALOG_SCOPE_REQUIRED', connection: 'fixture-connection' },
-    image_tool: { authorized: true, can_enable: allowed && !enabled }, image_models: null,
+    image_tool: { authorized: true, can_enable: allowed && !enabled, snapshot: 'a'.repeat(64) }, image_models: null,
     image_catalog: [{ id: 'img', model: 'image-fixture', group: 'safe', mode: 'generate',
       sizes: ['1024x1024'], qualities: [], counts: [1], pricing_mode: 'native_usage' }] });
   const ui = clientHarness(async (url, init) => {
     calls.push([url, init.method, init.body && JSON.parse(init.body)]);
-    if (url.endsWith('/image-settings')) { enabled = JSON.parse(init.body).enabled; return Response.json(snapshot()); }
+    if (url.endsWith('/media-enable/prepare')) return Response.json({ ...JSON.parse(init.body), confirmation: 'unit-only', expires_at: Date.now() + 5000 });
+    if (url.endsWith('/media-settings')) { enabled = JSON.parse(init.body).enabled; return Response.json(snapshot()); }
     if (url.includes('/usage')) return Response.json({ available: false, reason: 'BACKEND_NOT_DEPLOYED' });
     return Response.json(snapshot());
   });
@@ -106,8 +107,13 @@ test('image switch requires trusted human toggle and disables safely on missing 
   assert.equal(findSwitch().props.disabled, false);
   await findSwitch().props.onChange({ target: { checked: true }, isTrusted: true });
   await ui.settle();
-  assert.deepEqual(calls.filter(([, m]) => m === 'PUT').map(c => [c[0], c[2].enabled, c[2].models]), [
-    ['/astelume-plugin/image-settings', true, null],
+  assert.equal(calls.some(([, method]) => method === 'PUT'), false);
+  await ui.button('confirm_image').props.onClick({ isTrusted: false });
+  assert.equal(calls.some(([, method]) => method === 'PUT'), false);
+  await ui.button('confirm_image').props.onClick({ isTrusted: true });
+  await ui.settle();
+  assert.deepEqual(calls.filter(([, m]) => m === 'PUT').map(c => [c[0], c[2].kind, c[2].enabled, c[2].models, c[2].confirmation]), [
+    ['/astelume-plugin/media-settings', 'image', true, null, 'unit-only'],
   ]);
 });
 

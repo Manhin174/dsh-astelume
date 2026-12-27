@@ -1,3 +1,4 @@
+import { routeHealth } from '../client/api.js';
 import { PROVIDER, text } from '../contract.js';
 import { PROTOCOLS, preferredProtocol } from '../catalog.js';
 
@@ -13,10 +14,10 @@ function allowed(status) {
   if (!status.connected || status.errors?.config || status.errors?.catalog || status.errors?.routing ||
     !(enabled === null || Array.isArray(enabled))) return [];
   const whitelist = enabled === null ? null : new Set(enabled);
-  return status.catalog.filter(row => (!whitelist || whitelist.has(row.model)) &&
+  return (status.catalog ?? []).filter(row => (!whitelist || whitelist.has(row.model)) &&
     text(row.model) && text(row.group) && Object.hasOwn(PROTOCOLS, row.protocol) &&
     text(row.id, 2048) && Number.isFinite(row.ratio) && row.ratio >= 0)
-    .map(row => ({ ...choice(row), id: row.id, ratio: row.ratio }));
+    .map(row => ({ ...choice(row), id: row.id, ratio: row.ratio, health: routeHealth(status, row.model, row.group) }));
 }
 
 function candidates(rows, draft, field) {
@@ -28,8 +29,11 @@ function page(rows, draft, field) {
   const items = candidates(rows, draft, field);
   const names = unique(items, field);
   const offset = Math.floor(names.indexOf(draft[field]) / LIMIT) * LIMIT;
-  const options = names.slice(offset, offset + LIMIT).map(value => ({ value,
-    label: field === 'group' ? `${value} · ${items.find(row => row.group === value).ratio}x` : value }));
+  const options = names.slice(offset, offset + LIMIT).map(value => {
+    if (field !== 'group') return { value, label: value };
+    const { ratio, health } = items.find(row => row.group === value);
+    return { value, label: `${value} · ${ratio}x${health ? ` · ${health.symbol} ${health.detail}` : ''}` };
+  });
   return { options, names, offset };
 }
 
@@ -52,6 +56,9 @@ function view(state) {
         children.push({ type: 'actions', items });
       }
     }
+    const health = rows.find(row => same(row, draft))?.health;
+    if (health) children.push({ type: 'text', tone: 'muted',
+      text: `${health.symbol} 最近 ${health.samples} 次 · 首字 ${health.ttft === null ? '—' : `${health.ttft} ms`} · 成功率 ${health.success === null ? '—' : `${health.success}%`}` });
     children.push({ type: 'text', tone: 'muted', text: '选项仅供预览，点击切换后应用到当前会话。' });
   }
   if (state.busy) children.push(callout('处理中…'));
@@ -61,6 +68,10 @@ function view(state) {
     const items = [refresh];
     if (draft && !state.readError) items.unshift({ action: 'apply', label: '切换当前会话', style: 'primary' });
     children.push({ type: 'actions', items });
+    if (!state.readError && state.canSetEconomy) {
+      children.push({ type: 'text', tone: 'muted', text: `后台辅助任务优先使用授权范围内的低倍率健康分组 · ${state.economy ? '已开启' : '已关闭'}` },
+        { type: 'actions', items: [{ action: state.economy ? 'economy-off' : 'economy-on', label: state.economy ? '关闭辅助任务省费' : '开启辅助任务省费' }] });
+    }
   }
   return tree;
 }
@@ -80,12 +91,32 @@ export function modelsPanel(operations, controller) {
     const status = await operations.status();
     const rows = allowed(status);
     const identity = JSON.stringify([status.base_url, status.auth_mode, status.preferences_write?.connection]);
+    const preference = {
+      canSetEconomy: Boolean(status.connected && status.preferences_write?.connection &&
+        typeof status.advanced?.auxiliary_economy === 'boolean' && typeof operations.advanced === 'function'),
+      economy: status.advanced?.auxiliary_economy === true,
+    };
     const before = state.identity === identity ? state.draft : null;
-    if (before && rows.some(row => same(row, before))) return { rows };
+    if (before && rows.some(row => same(row, before))) return { rows, ...preference };
     const saved = status.config?.config?.selection;
     const model = (rows.find(row => row.model === saved?.model) ?? rows[0])?.model;
     const draft = model ? await remembered(state.session, rows, model) : null;
-    return { rows, draft, identity, notice: null };
+    return { rows, draft, identity, ...preference, notice: null };
+  }
+  async function setEconomy(state, enabled) {
+    if (!state.session || state.readError || !state.canSetEconomy || enabled === state.economy) return;
+    const status = await operations.status();
+    const connection = status.preferences_write?.connection;
+    const identity = JSON.stringify([status.base_url, status.auth_mode, connection]);
+    if (!state.live() || !status.connected || !connection || state.identity !== identity ||
+        status.advanced?.auxiliary_economy !== state.economy) {
+      state.error = '连接或辅助任务设置已变化，请刷新目录。';
+      return;
+    }
+    const saved = await operations.advanced({ connection, auxiliary_economy: enabled });
+    if (!state.live()) return;
+    if (saved.preferences_write?.connection !== connection || saved.advanced?.auxiliary_economy !== enabled) throw new Error('ADVANCED_SAVE_FAILED');
+    state.economy = enabled;
   }
   function select(field, delta = 0) {
     return async (state, event) => {
@@ -107,6 +138,7 @@ export function modelsPanel(operations, controller) {
     snapshot: state => state.draft && !state.readError ? choice(state.draft) : {},
     failure: '无法完成操作，请刷新目录后重试。',
     actions: {
+      'economy-off': state => setEconomy(state, false), 'economy-on': state => setEconomy(state, true),
       model: select('model'), group: select('group'), protocol: select('protocol'),
       'model-prev': select('model', -1), 'model-next': select('model', 1),
       'group-prev': select('group', -1), 'group-next': select('group', 1),

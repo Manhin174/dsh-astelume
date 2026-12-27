@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { BASE_URL, PREFIX, PluginError, object, preferences, safeSiteLink } from './contract.js';
+import { BASE_URL, MEDIA_KINDS, mediaKind, PREFIX, PluginError, object, preferences, safeSiteLink } from './contract.js';
 import { readUsage } from './usage.js';
+import { checkRelease } from './release.js';
 
 export function openSite(address, base = BASE_URL) {
   if (safeSiteLink(address, null, base) !== address) throw new PluginError('INVALID_SITE_LINK');
@@ -13,10 +14,15 @@ export function openSite(address, base = BASE_URL) {
     child.once('spawn', () => { child.unref(); resolve({ opened: true }); });
   });
 }
-export function actions({ api, vault, device, state, images, onConnection, lifetime, openBrowser = openSite, adapter }) {
-  const status = async () => ({ connected: await vault.configured(), auth_mode: await vault.authMode(),
-    base_url: await vault.baseUrl(), compact_catalog: Boolean(adapter?.compact), pending: device.view(), failure: device.failure,
-    ...state.view(), image_attempts: await vault.imageAttempts() });
+export function actions({ api, vault, device, state, images, onConnection, lifetime, openBrowser = openSite, adapter, releaseFetch }) {
+  const combined = signal => signal && lifetime ? AbortSignal.any([lifetime, signal]) : signal ?? lifetime;
+  const status = async () => {
+    const media_attempts = await vault.mediaAttempts();
+    const image_attempts = media_attempts.filter(row => row.kind === 'image').map(({ kind, ...row }) => row);
+    return { connected: await vault.configured(), auth_mode: await vault.authMode(),
+      base_url: await vault.baseUrl(), compact_catalog: Boolean(adapter?.compact), pending: device.view(), failure: device.failure,
+      ...state.view(), image_attempts, media_attempts };
+  };
   const launch = async () => {
     const p = device.view();
     if (!p) throw new PluginError('NO_PENDING_AUTHORIZATION', 409);
@@ -36,12 +42,55 @@ export function actions({ api, vault, device, state, images, onConnection, lifet
     const { model, group, protocol } = state.sessionPrefs.resolve(catalog, body.model, body.session, config.config.selection);
     return { model, group, protocol };
   };
-  let imageReview = null;
+  let pendingReview = null;
   let reviewGeneration = 0;
-  const invalidateReview = () => { imageReview = null; return ++reviewGeneration; };
+  const invalidateReview = () => { pendingReview = null; return ++reviewGeneration; };
+  const prepare = async (body, legacy = false) => {
+    const generation = invalidateReview();
+    const kind = legacy ? 'image' : mediaKind(body?.kind);
+    await state.refresh(lifetime);
+    if (!legacy && !body?.snapshot) throw new PluginError('MEDIA_CAPABILITIES_CHANGED', 409);
+    const models = legacy ? state.mediaModels.image : body.models;
+    const review = state.mediaEnableSnapshot(kind, models, body?.snapshot);
+    await state.preferenceCredential(review.identity);
+    if (generation !== reviewGeneration) throw new PluginError('MEDIA_ENABLE_CONFIRMATION_REQUIRED', 409);
+    if (body?.connection !== review.connection) throw new PluginError('CONNECTION_CHANGED', 409);
+    if (body.version !== review.version) throw new PluginError('VERSION_CONFLICT', 409);
+    if (legacy) {
+      const draft = preferences(body.config);
+      if (draft.image_generation) throw new PluginError('IMAGE_ENABLE_PREFERENCES_UNSAVED', 409);
+      state.verifyMediaEnable(review, kind, body.version, { ...draft, image_generation: true }, models);
+    }
+    const confirmation = randomBytes(24).toString('base64url');
+    pendingReview = { ...review, legacy, confirmation };
+    const { expires_at, version, connection, snapshot } = review;
+    return { kind, confirmation, expires_at, version, connection, snapshot };
+  };
+  const cancelReview = async body => {
+    if (body?.confirmation !== undefined && body.confirmation !== pendingReview?.confirmation) throw new PluginError('MEDIA_ENABLE_CONFIRMATION_REQUIRED', 409);
+    invalidateReview();
+    return { cancelled: true };
+  };
+  // Consume a matching token before the first await, including on a failed
+  // comparison or ambiguous CAS. Tokens never enter status or agent tools.
+  const takeReview = body => {
+    const review = body?.confirmation && pendingReview?.confirmation === body.confirmation ? pendingReview : null;
+    return { review, generation: review ? invalidateReview() : reviewGeneration };
+  };
+  const mediaSettings = async body => {
+    const kind = mediaKind(body?.kind);
+    const { review, generation } = takeReview(body);
+    await state.refresh(lifetime);
+    if (body.confirmation !== undefined && (!review || review.legacy || review.kind !== kind || generation !== reviewGeneration)) {
+      throw new PluginError(`${kind.toUpperCase()}_ENABLE_CONFIRMATION_REQUIRED`, 409);
+    }
+    if (review && body.snapshot !== review.snapshot) throw new PluginError('MEDIA_CAPABILITIES_CHANGED', 409);
+    await state.saveMediaSettings(body, lifetime, review);
+    return status();
+  };
   return {
     status,
-    refresh: async (_body, signal) => { await state.refresh(signal ?? lifetime); return status(); },
+    refresh: async (_body, signal) => { await state.refresh(combined(signal)); return status(); },
     start: async body => {
       if (await vault.configured()) throw new PluginError('ALREADY_CONNECTED', 409);
       const pending = await device.start('DSH Astelume', body?.scopes);
@@ -56,12 +105,17 @@ export function actions({ api, vault, device, state, images, onConnection, lifet
     recharge: async () => { const base = await vault.baseUrl(); return openBrowser(state.account?.recharge_url ?? `${base}/wallet`, base); },
     invitations: async () => { const base = await vault.baseUrl(); return openBrowser(state.account?.invite_url ?? `${base}/wallet`, base); },
     site: async () => { const base = await vault.baseUrl(); return openBrowser(`${base}/`, base); },
-    usage: body => readUsage(api, vault, body?.range, lifetime),
+    workbench: () => openBrowser(BASE_URL + '/client/', BASE_URL),
+    downloads: () => openBrowser(BASE_URL + '/downloads/client/', BASE_URL),
+    advanced: async body => { await state.saveAdvanced(body); return status(); },
+    updateCheck: (_body, signal) => checkRelease(combined(signal), releaseFetch),
+    usage: (body, signal) => readUsage(api, vault, body?.range, combined(signal)),
     endpoint: body => changeConnection(() => vault.setEndpoint(body.base_url)),
     apiKey: body => changeConnection(() => vault.storeApiKey(body.api_key, body.base_url)),
     clearApiKey: () => changeConnection(() => vault.clearApiKey()),
     whitelist: async body => { await state.saveWhitelist(body, lifetime); return status(); },
-    imageSettings: async body => { await state.refresh(lifetime); await state.saveImageSettings(body, lifetime); return status(); },
+    mediaSettings,
+    imageSettings: body => mediaSettings({ ...body, kind: 'image' }),
     sessionRoute: body => sessionChoice(body, false),
     saveSessionRoute: body => sessionChoice(body, true),
     forget: async () => {
@@ -80,50 +134,46 @@ export function actions({ api, vault, device, state, images, onConnection, lifet
     },
     config: async (body, signal) => {
       if (!object(body?.config)) throw new PluginError('INVALID_CONFIG');
-      const effectiveSignal = signal ?? lifetime;
-      const review = body.confirmation && imageReview?.confirmation === body.confirmation ? imageReview : null;
-      const generation = review ? invalidateReview() : reviewGeneration;
+      const effectiveSignal = combined(signal);
+      const { review, generation } = takeReview(body);
       await state.refresh(effectiveSignal);
       state.requirePreferences();
       const expectedGrant = state.preferenceGrant;
       if (body.connection !== undefined && body.connection !== state.preferenceConnection) throw new PluginError('CONNECTION_CHANGED', 409);
       if (body.confirmation !== undefined || (body.config.image_generation === true && !state.config.config.image_generation)) {
-        if (!review || reviewGeneration !== generation) throw new PluginError('IMAGE_ENABLE_CONFIRMATION_REQUIRED', 409);
-        const requested = preferences(body.config);
-        if (!requested.image_generation) throw new PluginError('IMAGE_ENABLE_CONFIRMATION_REQUIRED', 409);
-        state.verifyImageEnable(review, body.version, requested);
+        if (!review?.legacy || reviewGeneration !== generation || body.config.image_generation !== true) {
+          throw new PluginError('IMAGE_ENABLE_CONFIRMATION_REQUIRED', 409);
+        }
+        state.verifyMediaEnable(review, 'image', body.version, preferences(body.config), review.models);
       }
-      return state.saveConfig(body.version, body.config, effectiveSignal, expectedGrant, review);
+      return state.saveConfig(body.version, body.config, effectiveSignal, expectedGrant, review, review?.models);
     },
     toolConfig: async (body, signal) => {
       if (!object(body?.config)) throw new PluginError('INVALID_CONFIG');
-      await state.refresh(signal ?? lifetime);
+      const effectiveSignal = combined(signal);
+      await state.refresh(effectiveSignal);
       state.requirePreferences();
-      if (body.config.image_generation === true && state.config?.config.image_generation !== true) throw new PluginError('USER_IMAGE_ENABLE_REQUIRED', 403);
-      return state.saveConfig(body.version, body.config, signal ?? lifetime);
+      for (const kind of MEDIA_KINDS) {
+        const key = `${kind}_generation`;
+        if (body.config[key] === true && state.config.config[key] !== true) throw new PluginError(`USER_${kind.toUpperCase()}_ENABLE_REQUIRED`, 403);
+      }
+      return state.saveConfig(body.version, body.config, effectiveSignal);
     },
-    imageEnablePrepare: async body => {
-      const generation = invalidateReview();
-      await state.refresh(lifetime);
-      const snapshot = state.imageEnableSnapshot();
-      await state.preferenceCredential(snapshot.identity);
-      if (generation !== reviewGeneration) throw new PluginError('IMAGE_ENABLE_CONFIRMATION_REQUIRED', 409);
-      if (body?.connection !== snapshot.connection) throw new PluginError('CONNECTION_CHANGED', 409);
-      if (body.version !== snapshot.version) throw new PluginError('VERSION_CONFLICT', 409);
-      const draft = preferences(body.config);
-      if (draft.image_generation) throw new PluginError('IMAGE_ENABLE_PREFERENCES_UNSAVED', 409);
-      const review = { ...snapshot, confirmation: randomBytes(24).toString('base64url'), expires_at: Math.min(Date.now() + 5 * 60 * 1000, snapshot.grantExpiry) };
-      state.verifyImageEnable(review, body.version, draft);
-      imageReview = review;
-      return { confirmation: review.confirmation, expires_at: review.expires_at, version: review.version, connection: review.connection };
-    },
-    imageEnableCancel: async () => { invalidateReview(); return { cancelled: true }; },
+    mediaEnablePrepare: body => prepare(body),
+    mediaEnableCancel: cancelReview,
+    imageEnablePrepare: body => prepare(body, true),
+    imageEnableCancel: cancelReview,
     routingProposal: async body => state.routingProposal(body),
-    routing: async (body, signal) => state.saveRouting(body, signal ?? lifetime),
-    imageCatalog: async (_body, signal) => images.catalog(signal ?? lifetime),
-    imageSubmit: async (body, signal) => images.submit(body, signal ?? lifetime),
-    imageGet: async (body, signal) => images.get(body, signal ?? lifetime),
-    imageAttempt: async (body, signal) => images.attempt(body, signal ?? lifetime),
+    routing: async (body, signal) => state.saveRouting(body, combined(signal)),
+    imageCatalog: (_body, signal) => images.catalog(combined(signal)),
+    imageSubmit: (body, signal) => images.submit(body, combined(signal)),
+    imageGet: (body, signal) => images.get(body, combined(signal)),
+    imageAttempt: (body, signal) => images.attempt(body, combined(signal)),
+    mediaCatalog: (body, signal) => images.catalog(combined(signal), { kind: body?.kind ?? null }),
+    videoSubmit: (body, signal) => images.submit(body, combined(signal), 'video'),
+    audioSubmit: (body, signal) => images.submit(body, combined(signal), 'audio'),
+    mediaGet: (body, signal) => images.get(body, combined(signal), null),
+    mediaAttempt: (body, signal) => images.attempt(body, combined(signal), null),
   };
 }
 export function sendJson(res, status, value) {
@@ -150,6 +200,10 @@ export function registerRoutes(ctx, operations) {
     'local-reset/prepare': ['POST', 'localResetPrepare'], 'local-reset/cancel': ['POST', 'localResetCancel'],
     'local-reset/confirm': ['POST', 'localResetConfirm'], config: ['PUT', 'config'], 'routing-proposal': ['POST', 'routingProposal'], routing: ['PUT', 'routing'],
     usage: ['GET', 'usage'], whitelist: ['PUT', 'whitelist'], endpoint: ['PUT', 'endpoint'],
+    workbench: ['POST', 'workbench'], downloads: ['POST', 'downloads'],
+    advanced: ['PUT', 'advanced'], 'update-check': ['POST', 'updateCheck'],
+    'media-enable/prepare': ['POST', 'mediaEnablePrepare'], 'media-enable/cancel': ['POST', 'mediaEnableCancel'],
+    'media-settings': ['PUT', 'mediaSettings'],
     'image-settings': ['PUT', 'imageSettings'], 'api-key': ['PUT', 'apiKey', { DELETE: 'clearApiKey' }],
     'session-route': ['GET', 'sessionRoute', { PUT: 'saveSessionRoute' }],
     'image-enable/prepare': ['POST', 'imageEnablePrepare'], 'image-enable/cancel': ['POST', 'imageEnableCancel'] };
@@ -166,7 +220,7 @@ export function registerRoutes(ctx, operations) {
         }
         const origin = server.getOrigin?.();
         if (legacy && (!origin || req.headers.host !== new URL(origin).host)) throw new PluginError('ORIGIN_REJECTED', 403);
-        if (origin && req.headers.origin && req.headers.origin !== origin) throw new PluginError('ORIGIN_REJECTED', 403);
+        if (req.headers.origin && req.headers.origin !== origin) throw new PluginError('ORIGIN_REJECTED', 403);
         const selected = req.method === method ? action : Object.hasOwn(other, req.method) ? other[req.method] : null;
         if (!selected) { res.setHeader('allow', [method, ...Object.keys(other)].join(', ')); throw new PluginError('METHOD_NOT_ALLOWED', 405); }
         if (req.method !== 'GET' && req.headers['x-astelume-action'] !== '1') throw new PluginError('ACTION_HEADER_REQUIRED', 403);

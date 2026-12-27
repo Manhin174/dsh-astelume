@@ -1,7 +1,7 @@
 import { BASE_URL, normalizeBaseUrl, safeSiteLink, text } from '../contract.js';
-import { formatQuota } from '../client/api.js';
+import { formatQuota, lowBalance } from '../client/api.js';
 
-const periods = { day: '日', week: '周', month: '月' };
+const periods = { day: '24 小时', week: '7 天', month: '30 天' };
 const modes = { device: '设备授权', api_key: '本地 API 密钥', env: '环境变量' };
 const actions = (...items) => ({ type: 'actions', items });
 const refresh = { action: 'refresh', label: '刷新', icon: 'refresh' };
@@ -32,6 +32,7 @@ function project(status, state) {
     base, mode, identity, connected: status.connected, pending: approval(status.pending, base),
     name: text(account?.display_name, 80) ? account.display_name : '—',
     group: text(account?.group, 64) ? account.group : '—',
+    low: lowBalance(account, status.advanced?.low_balance_usd),
     balance: amount(account?.balance?.amount, account?.quota_per_unit),
     spent: amount(account?.usage?.spent?.amount, account?.quota_per_unit),
     failed: Boolean(status.failure), readError: false,
@@ -48,12 +49,12 @@ function usageRows(report, range) {
     { label: '请求数', value: count(totals.requests) },
     { label: '输入 / 输出 Token', value: `${count(totals.prompt_tokens)} / ${count(totals.completion_tokens)}` },
   ];
-  for (const row of models.slice(0, 5)) {
+  for (const row of (models ?? []).slice(0, 5)) {
     if (text(row.model)) items.push({ label: row.model,
       value: `${amount(row.quota, unit)} · ${count(row.tokens)} Token · ${count(row.requests)} 次` });
   }
   const nodes = [{ type: 'keyValue', items }];
-  if (models.length > 5) nodes.push(hint(`按站点顺序展示前 5 个模型，共 ${models.length} 个。`));
+  if (models?.length > 5) nodes.push(hint(`按站点顺序展示前 5 个模型，共 ${models.length} 个。`));
   return nodes;
 }
 
@@ -90,6 +91,7 @@ function view(state) {
       { label: '连接方式', value: modes[state.mode] ?? '—' },
     ] }, actions(...Object.entries(periods).map(([action, label]) => ({ action, label: `${label}用量` }))),
     ...(state.usage ?? []));
+    if (state.low) children.push(hint('可用余额低于提醒阈值。请留意当前用量。'));
     const device = state.mode === 'device';
     if (state.confirmUntil > Date.now()) {
       children.push(hint(device ? '将撤销服务端设备授权。结果不明时，请先在站点核对设备状态。'
@@ -102,6 +104,10 @@ function view(state) {
         label: device ? '撤销此设备' : '清除本地密钥' });
       children.push(actions(...controls));
     }
+  }
+  if (!state.pending) {
+    children.push(actions({ action: 'check-update', label: '检查插件更新', icon: 'refresh' }));
+    if (state.update) children.push(hint(state.update));
   }
   return tree;
 }
@@ -119,6 +125,16 @@ export function accountPanel(operations) {
     failure: '操作未完成，请刷新状态。撤销结果不明时，请先在站点核对。',
     snapshot: state => ({ phase: state.pending ? 'pending' : state.connected ? 'connected' : 'idle' }),
     actions: {
+      async 'check-update'(state) {
+        if (state.pending || state.readError) return;
+        state.update = null;
+        const info = await operations.updateCheck();
+        const isVersion = value => typeof value === 'string' && /^\d+\.\d+\.\d+$/.test(value);
+        if (!isVersion(info?.current) || !isVersion(info.version) || typeof info.available !== 'boolean') throw new Error('INVALID_RELEASE');
+        if (!state.live()) return;
+        state.update = info.available ? `当前 v${info.current}，可升级至 v${info.version}。请在 DSH 设置中核对 SHA-256 和安装命令。`
+          : `当前 v${info.current}，暂无更新。`;
+      },
       async connect(state) {
         if (!state.base || state.pending || state.connected || state.readError) return;
         Object.assign(state, project(await operations.start({ openBrowser: false }), state));

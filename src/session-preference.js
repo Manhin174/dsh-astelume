@@ -19,6 +19,15 @@ export class SessionPreferences {
     if (this.entries.size > this.capacity) this.entries.delete(this.entries.keys().next().value);
     return choice;
   }
+  // prepareCall receives the model but not the eventual session or purpose.
+  // Freeze just this model’s choices until those request fields are available.
+  snapshot(model) {
+    const copy = new SessionPreferences(this.capacity);
+    for (const [key, choice] of this.entries) {
+      if (choice.model === model) copy.entries.set(key, { ...choice });
+    }
+    return copy;
+  }
   resolve(rows, id, session, saved) {
     const exact = rows.find(r => r.id === id);
     if (exact) return exact;

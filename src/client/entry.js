@@ -1,25 +1,28 @@
 import { dictionaries } from './i18n.js';
 import { NS } from './api.js';
+import { registerPresentation } from './surface.js';
 import { Page } from './settings-page.js';
 import { createModelSelect } from './model-picker.js';
-import { createRouteControls, registerRouteControls } from './group-level.js';
-import { createUnifiedPicker, loadSharedPicker, registerUnifiedPicker, resolveSharedPickerSync } from './unified-picker.js';
+import { createModelLabel, createRouteControls, registerRouteControls } from './group-level.js';
+import { modelSelectable, createUnifiedPicker, loadSharedPicker, registerUnifiedPicker, resolveSharedPickerSync } from './unified-picker.js';
 
 export function createPlugin(req) {
   const React = req('react');
   const AstelumeModelSelect = createModelSelect(req);
+  const ModelLabel = createModelLabel(React);
   const RouteControls = createRouteControls(React);
   const UnifiedPicker = createUnifiedPicker(React);
   return {
     inject: ['slots', 'locale'],
     apply(ctx) {
       ctx.effect(() => ctx.locale.register(NS, dictionaries), 'dsh-astelume locale');
-      const hasSettingsSection = typeof ctx.slots.spec === 'function' && Boolean(ctx.slots.spec('settings.section'));
+      const hasSettingsSection = ctx.slots.spec?.('settings.section') || typeof ctx.slots.getVersion === 'function';
       if (hasSettingsSection) {
         const label = () => (typeof ctx.locale.bind === 'function' ? ctx.locale.bind(NS)('title') : 'Astelume');
         ctx.slots.inject('settings.section', () =>
           ctx.slots.register({ name: 'settings.section', id: 'astelume', order: -5, label, locale: NS }, Page));
       }
+      registerPresentation(ctx, React);
       ctx.slots.inject('plugins.bundle.config', () =>
         ctx.slots.register({ name: 'plugins.bundle.config', key: NS, locale: NS }, Page));
 
@@ -28,11 +31,13 @@ export function createPlugin(req) {
           const models = scope.modelDirectories;
           const sessions = scope.sessions;
           const mountFallback = () => {
-            const hasNativeSlots = typeof scope.slots.spec === 'function' &&
+            // 0.4 may activate our scope before the native picker's child
+            // declarations. Its registry defers inject() until those exist.
+            const hasNativeSlots = typeof scope.slots.entriesOfSlot === 'function' || typeof scope.slots.spec === 'function' &&
               Boolean(scope.slots.spec('conversation.input.model.options')) &&
               Boolean(scope.slots.spec('conversation.input.model.pane'));
             if (hasNativeSlots) {
-              registerRouteControls(scope.slots, models, RouteControls);
+              registerRouteControls(scope.slots, models, RouteControls, ModelLabel, text => ctx.locale.resolveText(text));
               return undefined;
             }
             const declareLabel = typeof scope.slots.spec !== 'function' || !scope.slots.spec('conversation.input.model.label');
@@ -43,7 +48,7 @@ export function createPlugin(req) {
               ...(declareLabel ? { children: { 'conversation.input.model.label': { kind: 'single', scope: 'session', inline: true } } } : {}),
               inject: sessionId => {
                 const directory = models.directoryFor(sessionId);
-                const available = sessions.subagentAddress(sessionId) === void 0;
+                const available = modelSelectable(sessions.subagentAddress(sessionId));
                 return {
                   available,
                   directory: directory.store,
@@ -57,7 +62,7 @@ export function createPlugin(req) {
 
           const syncShared = resolveSharedPickerSync(req);
           if (syncShared) {
-            registerUnifiedPicker(scope.slots, models, syncShared, UnifiedPicker);
+            registerUnifiedPicker(scope.slots, models, syncShared, UnifiedPicker, scope);
             return;
           }
           if (typeof req?.async === 'function') {
@@ -67,7 +72,7 @@ export function createPlugin(req) {
             loadSharedPicker(req).then(shared => {
               if (disposed) return;
               release = shared
-                ? registerUnifiedPicker(scope.slots, models, shared, UnifiedPicker)
+                ? registerUnifiedPicker(scope.slots, models, shared, UnifiedPicker, scope)
                 : mountFallback();
             }).catch(() => {
               if (!disposed) release = mountFallback();

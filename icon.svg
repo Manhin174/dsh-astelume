@@ -1,7 +1,31 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="Astelume">
-  <defs><linearGradient id="a" x2="1" y2="1"><stop stop-color="#65d9f3"/><stop offset="1" stop-color="#9382ff"/></linearGradient></defs>
-  <rect x="4" y="4" width="88" height="88" rx="26" fill="#131c37"/>
-  <path d="M25 71 45 25q3-6 6 0l20 46H60l-5-13H40l-5 13zm19-23h8l-4-11z" fill="url(#a)"/>
-  <path d="m70 17 3 7 7 3-7 3-3 7-3-7-7-3 7-3z" fill="#e2f7ff"/>
-  <path d="M17 57q8 19 30 20 23 0 32-18" fill="none" stroke="#65d9f3" stroke-width="2" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 520" fill="none">
+  <defs>
+    <radialGradient id="pool"><stop stop-color="#74ACFF" stop-opacity=".6"/><stop offset=".5" stop-color="#4FD1C5" stop-opacity=".21"/><stop offset="1" stop-color="#1E63D5" stop-opacity="0"/></radialGradient>
+    <linearGradient id="edge" x2=".85" y2="1"><stop stop-color="#fff"/><stop offset=".22" stop-color="#74ACFF"/><stop offset=".38" stop-color="#fff"/><stop offset=".53" stop-color="#0D7A7A"/><stop offset=".58" stop-color="#fff"/><stop offset=".82" stop-color="#1E63D5"/><stop offset="1" stop-color="#fff"/></linearGradient>
+    <linearGradient id="ice" x1="0" y1="1" x2="1" y2=".2"><stop stop-color="#1E63D5"/><stop offset=".24" stop-color="#74ACFF" stop-opacity=".72"/><stop offset=".46" stop-color="#fff"/><stop offset=".65" stop-color="#c6ebff" stop-opacity=".47"/><stop offset=".88" stop-color="#9cabde"/><stop offset="1" stop-color="#fff"/></linearGradient>
+    <linearGradient id="glass" x2=".25" y2="1"><stop stop-color="#fff"/><stop offset=".31" stop-color="#74ACFF" stop-opacity=".36"/><stop offset=".68" stop-color="#e2f9ff"/><stop offset=".82" stop-color="#4FD1C5" stop-opacity=".72"/><stop offset="1" stop-color="#1E63D5"/></linearGradient>
+    <linearGradient id="flare" x2="1" y2=".32"><stop stop-color="#B45309" stop-opacity=".38"/><stop offset=".2" stop-color="#F6B756"/><stop offset=".33" stop-color="#fff"/><stop offset=".7" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <radialGradient id="core"><stop stop-color="white"/><stop offset=".4" stop-color="#fff" stop-opacity=".67"/><stop offset="1" stop-color="#c1e5ff" stop-opacity="0"/></radialGradient>
+    <path id="cut" d="M260 38C292 195 318 220 480 256Q488 260 480 264C318 300 292 325 264 480Q260 490 256 480C224 325 198 300 40 264Q30 260 40 256C198 220 224 195 256 38Q258 31 260 38Z"/>
+    <g id="pair" stroke="#fff" stroke-opacity=".64" stroke-linejoin="round">
+      <path fill="url(#ice)" d="M260 45C288 187 308 210 340 180L282 236 260 260Z"/>
+      <path fill="url(#glass)" d="M260 45Q283 160 326 194Q356 226 475 260L330 248 260 260 296 203Z"/>
+      <path fill="url(#ice)" d="M260 260 330 248 475 260Q361 224 330 202Z"/>
+      <path d="M261 67Q280 212 326 223L450 259 326 246 261 260Z" fill="url(#core)"/>
+    </g>
+    <clipPath id="outline"><use href="#cut"/></clipPath>
+  </defs>
+  <ellipse cx="266" cy="435" rx="247" ry="59" fill="url(#pool)"/>
+  <ellipse cx="236" cy="434" rx="196" ry="14" fill="url(#core)"/>
+  <g transform="translate(0 6) rotate(11 260 260) scale(1 .96)">
+    <use href="#cut" transform="translate(2 11)" fill="url(#edge)" stroke="url(#glass)" stroke-width="6"/>
+    <use href="#cut" fill="url(#glass)" stroke="url(#edge)" stroke-width="5"/>
+    <g clip-path="url(#outline)">
+      <use href="#pair"/><use href="#pair" transform="rotate(90 260 260)"/><use href="#pair" transform="rotate(180 260 260)"/><use href="#pair" transform="rotate(270 260 260)"/>
+      <path d="M40 261 207 292 261 257 240 339Z" fill="url(#flare)"/>
+      <circle cx="260" cy="260" r="90" fill="url(#core)"/>
+    </g>
+    <use href="#cut" stroke="white" stroke-width="2.4"/>
+    <use href="#cut" transform="translate(14 14) scale(.946)" stroke="url(#edge)" stroke-width="3"/>
+  </g>
 </svg>

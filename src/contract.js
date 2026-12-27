@@ -5,6 +5,17 @@ export const PREFIX = '/astelume-plugin';
 export const SCOPES = Object.freeze(['inference', 'account:read', 'catalog:read', 'media', 'routing:write']);
 export const ENV_API_KEY = 'ASTELUME_API_KEY';
 export const DEFAULT_SCOPES = SCOPES;
+export const MEDIA_KINDS = Object.freeze(['image', 'video', 'audio']);
+export const MEDIA_TYPES = Object.freeze({
+  image: Object.freeze(['image/png', 'image/jpeg', 'image/webp', 'image/gif']),
+  video: Object.freeze(['video/mp4', 'video/webm']),
+  audio: Object.freeze(['audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/mp4']),
+});
+export const MAX_ARTIFACT_BYTES = 32 * 1024 * 1024;
+export function mediaKind(kind) {
+  ensure(MEDIA_KINDS.includes(kind), 'INVALID_MEDIA_KIND');
+  return kind;
+}
 export const PATHS = Object.freeze({
   usage: '/api/astelume/dsh/usage',
   start: '/api/astelume/dsh/device/start', poll: '/api/astelume/dsh/device/poll',
@@ -139,15 +150,22 @@ export function preferences(value, { allowImage = true } = {}) {
   })();
   // A preference is not a device grant. Media scope and current capability are
   // checked separately on each request; only the human UI may turn this on.
-  ensure(typeof value.image_generation === 'boolean', 'INVALID_IMAGE_PREFERENCE');
-  if (!allowImage && value.image_generation === true) throw new PluginError('IMAGE_CAPABILITY_UNVERIFIED');
-  return { enabled_models, selection, image_generation: value.image_generation };
+  const result = { enabled_models, selection };
+  for (const kind of MEDIA_KINDS) {
+    const key = `${kind}_generation`;
+    // Keep optional fields absent on the 0.3 wire. Absence never enables a tool.
+    if (kind !== 'image' && !Object.hasOwn(value, key)) continue;
+    ensure(typeof value[key] === 'boolean', `INVALID_${kind.toUpperCase()}_PREFERENCE`);
+    if (!allowImage && value[key]) throw new PluginError(`${kind.toUpperCase()}_CAPABILITY_UNVERIFIED`);
+    result[key] = value[key];
+  }
+  return result;
 }
 export function configDocument(value) {
   const v = unwrap(value);
   return { version: version(v.version), config: preferences(v.config, { allowImage: true }) };
 }
-export const EMPTY_CONFIG = Object.freeze({ enabled_models: null, selection: null, image_generation: false });
+export const EMPTY_CONFIG = Object.freeze({ enabled_models: null, selection: null, image_generation: false, video_generation: false, audio_generation: false });
 export function deviceStatus(value) {
   const data = unwrap(value);
   ensure(object(data) && Number.isSafeInteger(data.device_id) && data.device_id > 0 &&

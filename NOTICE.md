@@ -1,7 +1,7 @@
 # Provenance and verification boundaries
 
-This package is an independent, clean-room implementation (`dsh-astelume`, provider `astelume`, Host route prefix `/astelume-plugin`, plugin configuration slot `dsh-astelume`, original SVG artwork, and modular `src/client/*` UI). It neither reads nor modifies `dsh-neartoken`; no NearToken runtime code, artwork, or translations were copied into this package.
+`dsh-astelume` is an independent implementation for the `astelume` provider. Its host routes use `/astelume-plugin`. The package uses the official Astelume four-point prism mark. It does not read or modify `dsh-neartoken`. No NearToken code, translations or artwork are included.
 
-Official DSH contracts (`@deepseek-ai/dsh-llm`, `@deepseek-ai/dsh-credentials`, `plugins.bundle.config`, `conversation.input.model`, `conversation.input.model.label`, `tools.register`, and `attachments`) were verified against installed official `@deepseek-ai/*` packages.
+The MIT license covers this package's original code. DSH supplies its own runtime and optional peer packages. This distribution contains no bundled DSH or unified-model implementation.
 
-The MIT license covers this package's original code and artwork. Official DSH runtime peer packages are supplied by DSH and are not bundled. Local unit tests and syntax/bundle checks do not replace live DSH Desktop UI rendering or authenticated server-side acceptance checks.
+The 0.4 integration was checked against official `@deepseek-ai/dsh-*@0.4.0-rc.1` contracts and `dsh-unified-model@0.9.2`. The RC exposes `saveFile` for individual file attachments. Hosts that expose `saveFiles` are also supported. Local tests and contract checks do not establish live supplier availability, billing outcomes or native Desktop and DSH Go rendering.

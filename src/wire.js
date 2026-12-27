@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { PluginError, ensure, object } from './contract.js';
+import { imageText } from './request-images.js';
 
 export function wireCallId(id) {
   ensure(typeof id === 'string' && id.length > 0, 'INVALID_TOOL_CALL');
@@ -44,10 +45,28 @@ export function sanitizeGeminiSchema(schema) {
   return out;
 }
 
-function resolveInlineImage(block, images) {
-  if (block.attachment?.attachmentId && images?.has(block.attachment.attachmentId)) {
-    return images.get(block.attachment.attachmentId);
+// Matches DSH fileHandleText for hosts without projectFilesToText. Paths
+// always come from the execution-world resolver, never from request blocks.
+export function fileHandleText(ref, readonlyPath) {
+  const digest = String(ref.attachmentId).slice('sha256:'.length, 'sha256:'.length + 8);
+  const identity = `File ${JSON.stringify(ref.name)} (${ref.bytes} bytes, sha256:${digest})`;
+  if (readonlyPath === undefined) {
+    return `[${identity} was uploaded, but the current execution environment cannot access a readable path. Report that limitation if its contents are needed; do not claim to have read it.]`;
   }
+  return `[${identity}: verbatim read-only copy saved at ${JSON.stringify(readonlyPath)}. Read that path with your file tools when its contents are needed; copy it to a writable location before modifying it. When delegating file work, include this saved path in the delegation prompt; only subagents sharing this execution environment can read it.]`;
+}
+
+export function projectFilesToText(messages, resolvePath = () => undefined) {
+  if (!messages.some(m => m.content?.some(b => b.type === 'file'))) return messages;
+  return messages.map(message => {
+    if (!message.content?.some(b => b.type === 'file')) return message;
+    return { ...message, content: message.content.map(block => block.type === 'file'
+      ? { type: 'text', text: fileHandleText(block.attachment, resolvePath(block.attachment)) } : block) };
+  });
+}
+
+function resolveInlineImage(block, images) {
+  if (images) return images.get(block.attachment?.attachmentId ?? block);
   if (typeof block.data === 'string' && block.data.length > 0) {
     return { base64: block.data, mediaType: block.mediaType || 'image/png' };
   }
@@ -57,20 +76,20 @@ function resolveInlineImage(block, images) {
   return null;
 }
 
-function extractParts(message, allowImage, images) {
+function extractParts(message, allowImage, images, helpers) {
   const parts = [];
   for (const block of message.content ?? []) {
     if (block.type === 'text') {
       if (block.text) parts.push({ type: 'text', text: block.text });
     } else if (block.type === 'image' && block.offloaded) {
-      parts.push({ type: 'text', text: '[Image offloaded by DSH]' });
+      parts.push({ type: 'text', text: imageText(block, undefined, helpers) });
     } else if (block.type === 'image') {
-      if (!allowImage) throw new PluginError('INPUT_MODALITY_UNVERIFIED');
+      ensure(allowImage, 'INPUT_MODALITY_UNVERIFIED');
       const resolved = resolveInlineImage(block, images);
-      if (!resolved) throw new PluginError('INPUT_MODALITY_UNVERIFIED');
+      ensure(resolved, 'INPUT_MODALITY_UNVERIFIED');
       parts.push({ type: 'image', base64: resolved.base64, mediaType: resolved.mediaType });
-    } else if (block.type === 'file') {
-      throw new PluginError('INPUT_MODALITY_UNVERIFIED');
+      const handle = imageText(block, resolved, helpers);
+      if (handle) parts.push({ type: 'text', text: handle });
     }
   }
   const text = parts.filter(p => p.type === 'text').map(p => p.text).join('\n');
@@ -83,11 +102,11 @@ function argsOf(value) {
   catch { throw new PluginError('INVALID_TOOL_ARGUMENTS'); }
 }
 
-function transcript(options, allowImage, images) {
+function transcript(options, allowImage, images, helpers) {
   const system = options.system ? [options.system] : [];
   const turns = []; const calls = new Map(); const answered = new Set();
   for (const m of options.messages) {
-    const { parts, text, hasImages } = extractParts(m, allowImage, images);
+    const { parts, text, hasImages } = extractParts(m, allowImage, images, helpers);
     if (m.role === 'system') {
       ensure(!hasImages, 'INPUT_MODALITY_UNVERIFIED');
       if (text) system.push(text);
@@ -117,18 +136,50 @@ function mergeTurn(turns, role, parts, key = 'content') {
   if (last?.role === role) last[key].push(...parts); else turns.push({ role, [key]: parts });
 }
 
-export function serialize(protocol, options, model, { allowImage = false, images = null } = {}) {
-  const { system, turns } = transcript(options, allowImage, images);
+function anthropicCache(body) {
+  const cache = { type: 'ephemeral' };
+  if (body.system?.length >= 1024) body.system = [{ type: 'text', text: body.system, cache_control: cache }];
+  if (body.tools?.length) body.tools.at(-1).cache_control = cache;
+  // Only mark stable user or result boundaries. Never mutate signed thinking
+  // or tool-call blocks. At most two history markers + system + tool schema.
+  let remaining = 2;
+  for (let i = body.messages.length - 1; i >= 0 && remaining; --i) {
+    const message = body.messages[i];
+    if (message.role !== 'user') continue;
+    const last = message.content.at(-1);
+    if (last?.type !== 'text' && last?.type !== 'tool_result') continue;
+    last.cache_control = cache;
+    --remaining;
+  }
+  return body;
+}
+
+export function serialize(protocol, options, model, {
+  allowImage = false, images = null, helpers = {}, resolveFilePath = () => undefined, anthropicCacheEnabled = true,
+} = {}) {
+  const project = helpers.projectFilesToText ?? projectFilesToText;
+  const messagesWithFiles = project(options.messages, resolveFilePath);
+  const { system, turns } = transcript({ ...options, messages: messagesWithFiles }, allowImage, images, helpers);
   const effort = options.reasoningEffort;
+  const off = effort === 'off';
   const tools = options.tools ?? [];
   const common = { ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
     ...(options.stop?.length ? { stop: options.stop } : {}) };
 
   if (protocol === 'openai') {
     const messages = system ? [{ role: 'system', content: system }] : [];
-    for (const t of turns) {
+    const toolImages = [];
+    for (const [index, t] of turns.entries()) {
       if (t.role === 'tool') {
         messages.push({ role: 'tool', tool_call_id: t.id, content: t.text });
+        // Chat tool messages only take text. Place images after the complete
+        // batch so they never split a call from its outstanding results.
+        for (const p of t.parts) if (p.type === 'image') {
+          toolImages.push({ type: 'image_url', image_url: { url: `data:${p.mediaType};base64,${p.base64}` } });
+        }
+        if (toolImages.length && turns[index + 1]?.role !== 'tool') {
+          messages.push({ role: 'user', content: toolImages.splice(0) });
+        }
         continue;
       }
       const role = t.role === 'developer' ? 'system' : t.role;
@@ -143,14 +194,23 @@ export function serialize(protocol, options, model, { allowImage = false, images
     }
     return { model, stream: true, stream_options: { include_usage: true }, messages, ...common,
       ...(tools.length ? { tools: tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })) } : {}),
-      ...(effort ? { reasoning_effort: effort } : {}), ...(options.maxTokens ? { max_completion_tokens: options.maxTokens } : {}),
+      ...(off && /^(?:deepseek\/)?deepseek-/i.test(model) ? { thinking: { type: 'disabled' } }
+        : off && /^(?:qwen\/)?qwen/i.test(model) ? { enable_thinking: false }
+        : effort ? { reasoning_effort: off ? 'none' : effort } : {}),
+      ...(options.maxTokens ? { max_completion_tokens: options.maxTokens } : {}),
       ...(options.sessionId ? { prompt_cache_key: String(options.sessionId) } : {}) };
   }
 
   if (protocol === 'openai-response') {
     const input = [];
     for (const t of turns) {
-      if (t.role === 'tool') { input.push({ type: 'function_call_output', call_id: t.id, output: t.text }); continue; }
+      if (t.role === 'tool') {
+        const output = t.hasImages ? t.parts.map(p => p.type === 'image'
+          ? { type: 'input_image', image_url: `data:${p.mediaType};base64,${p.base64}` }
+          : { type: 'input_text', text: p.text }) : t.text;
+        input.push({ type: 'function_call_output', call_id: t.id, output });
+        continue;
+      }
       if (t.replay?.protocol === protocol && Array.isArray(t.replay.reasoning)) input.push(...t.replay.reasoning);
       if (t.parts.length) {
         const textType = t.role === 'assistant' ? 'output_text' : 'input_text';
@@ -162,7 +222,7 @@ export function serialize(protocol, options, model, { allowImage = false, images
     }
     return { model, stream: true, store: false, input, ...(system ? { instructions: system } : {}),
       ...(tools.length ? { tools: tools.map(t => ({ type: 'function', name: t.name, description: t.description, parameters: t.parameters })) } : {}),
-      ...(effort ? { reasoning: { effort }, include: ['reasoning.encrypted_content'] } : {}),
+      ...(off ? { reasoning: { effort: 'none' } } : effort ? { reasoning: { effort }, include: ['reasoning.encrypted_content'] } : {}),
       ...(options.maxTokens ? { max_output_tokens: options.maxTokens } : {}),
       ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
       ...(options.sessionId ? { prompt_cache_key: String(options.sessionId) } : {}) };
@@ -182,7 +242,14 @@ export function serialize(protocol, options, model, { allowImage = false, images
         continue;
       }
       const content = [];
-      if (t.replay?.protocol === protocol && Array.isArray(t.replay.thinking)) content.push(...t.replay.thinking);
+      if (t.role === 'assistant' && t.replay?.protocol === protocol && Array.isArray(t.replay.thinking)) {
+        for (const block of t.replay.thinking) {
+          if (block?.type === 'thinking' || block?.type === 'redacted_thinking') {
+            const { cache_control: _untrusted, ...signed } = block;
+            content.push(signed);
+          }
+        }
+      }
       for (const p of t.parts) {
         if (p.type === 'image') content.push({ type: 'image', source: { type: 'base64', media_type: p.mediaType, data: p.base64 } });
         else content.push({ type: 'text', text: p.text });
@@ -190,19 +257,25 @@ export function serialize(protocol, options, model, { allowImage = false, images
       content.push(...t.calls.map(c => ({ type: 'tool_use', id: c.id, name: c.name, input: argsOf(c.arguments) })));
       mergeTurn(messages, t.role === 'assistant' ? 'assistant' : 'user', content);
     }
-    return { model, stream: true, max_tokens: options.maxTokens, messages, ...(system ? { system } : {}),
+    const body = { model, stream: true, max_tokens: options.maxTokens, messages, ...(system ? { system } : {}),
       ...(tools.length ? { tools: tools.map(t => ({ name: t.name, description: t.description, input_schema: t.parameters })) } : {}),
-      ...(effort ? { thinking: { type: 'adaptive' }, output_config: { effort } } : {}),
+      ...(off ? { thinking: { type: 'disabled' } } : effort ? { thinking: { type: 'adaptive' }, output_config: { effort } } : {}),
       ...(options.stop?.length ? { stop_sequences: options.stop } : {}),
-      ...(options.temperature !== undefined && !effort ? { temperature: options.temperature } : {}),
+      ...(options.temperature !== undefined && (!effort || off) ? { temperature: options.temperature } : {}),
       ...(options.sessionId ? { metadata: { user_id: String(options.sessionId) } } : {}) };
+    return anthropicCacheEnabled ? anthropicCache(body) : body;
   }
 
   if (protocol === 'gemini') {
     const contents = [];
     for (const t of turns) {
       if (t.role === 'tool') {
-        mergeTurn(contents, 'user', [{ functionResponse: { id: t.id, name: t.name, response: { [t.error ? 'error' : 'result']: t.text } } }], 'parts'); continue;
+        const response = { id: t.id, name: t.name, response: { [t.error ? 'error' : 'result']: t.text } };
+        if (t.hasImages) response.parts = t.parts.filter(p => p.type === 'image').map(p => ({
+          inlineData: { mimeType: p.mediaType, data: p.base64 },
+        }));
+        mergeTurn(contents, 'user', [{ functionResponse: response }], 'parts');
+        continue;
       }
       const parts = [];
       for (const p of t.parts) {
@@ -220,17 +293,21 @@ export function serialize(protocol, options, model, { allowImage = false, images
       generationConfig: { ...(options.maxTokens ? { maxOutputTokens: options.maxTokens } : {}),
         ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
         ...(options.stop?.length ? { stopSequences: options.stop } : {}),
-        ...(effort ? { thinkingConfig: { thinkingLevel: effort, includeThoughts: true } } : {}) } };
+        ...(off ? { thinkingConfig: { thinkingBudget: 0, includeThoughts: false } }
+          : effort ? { thinkingConfig: { thinkingLevel: effort, includeThoughts: true } } : {}) } };
   }
   throw new PluginError('UNSUPPORTED_PROTOCOL');
 }
 
 export async function* readSse(body, signal) {
   ensure(body, 'EMPTY_STREAM'); const reader = body.getReader(); const decoder = new TextDecoder(); let buffer = '';
+  const cancel = () => { void reader.cancel().catch(() => {}); };
+  signal?.addEventListener('abort', cancel, { once: true });
   try {
     for (;;) {
       signal?.throwIfAborted();
       const chunk = await reader.read();
+      signal?.throwIfAborted();
       buffer += decoder.decode(chunk.value ?? new Uint8Array(), { stream: !chunk.done });
       if (buffer.length > 2 * 1024 * 1024) throw new PluginError('SSE_FRAME_TOO_LARGE', 502);
       let match;
@@ -250,7 +327,10 @@ export async function* readSse(body, signal) {
         break;
       }
     }
-  } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
+  } finally {
+    signal?.removeEventListener('abort', cancel);
+    await reader.cancel().catch(() => {}); reader.releaseLock();
+  }
 }
 
 function usage(protocol, u) {
@@ -261,7 +341,13 @@ function usage(protocol, u) {
   else { read = u.prompt_tokens_details?.cached_tokens ?? u.input_tokens_details?.cached_tokens ?? 0;
     input = Math.max(0, (u.prompt_tokens ?? u.input_tokens ?? 0) - read); output = u.completion_tokens ?? u.output_tokens; }
   if (![input, output, read, write].every(n => Number.isSafeInteger(n) && n >= 0)) return null;
-  return { inputTokens: input, outputTokens: output, cacheReadTokens: read, cacheWriteTokens: write, totalTokens: input + output + read + write };
+  const reasoning = protocol === 'gemini' ? u.thoughtsTokenCount
+    : u.completion_tokens_details?.reasoning_tokens ?? u.output_tokens_details?.reasoning_tokens;
+  const total = input + output + read + write;
+  const reported = u.total_tokens ?? u.totalTokenCount;
+  return { inputTokens: input, outputTokens: output, cacheReadTokens: read, cacheWriteTokens: write,
+    ...(Number.isSafeInteger(total) && (reported === undefined || reported === total) ? { totalTokens: total } : {}),
+    ...(Number.isSafeInteger(reasoning) && reasoning >= 0 ? { reasoningTokens: reasoning } : {}) };
 }
 
 function finishKind(reason, hasTools) {
@@ -270,7 +356,7 @@ function finishKind(reason, hasTools) {
   return 'stop';
 }
 
-export async function* parseStream(protocol, body, signal) {
+export async function* parseStream(protocol, body, signal, { requestId, traceId, loweredMaxTokens } = {}) {
   const blocks = new Map(); const tools = new Map(); let next = 0; let terminal = false; let reason = 'stop'; let tokenUsage = null;
   let anthropicUsage = {}; const reasoning = []; const thinking = new Map(); const signatures = Object.create(null);
   const open = (key, type, fields = {}) => {
@@ -367,7 +453,9 @@ export async function* parseStream(protocol, body, signal) {
   }
   if (tokenUsage) yield { type: 'usage', usage: tokenUsage };
   const keptThinking = [...thinking.values()].filter(t => (t.type === 'thinking' && t.thinking && t.signature) || (t.type === 'redacted_thinking' && t.data));
-  yield { type: 'finish', reason: { kind: finishKind(reason, tools.size > 0) }, replayState: { response: {
+  const kind = finishKind(reason, tools.size > 0);
+  yield { type: 'finish', reason: { kind, ...(kind === 'max-tokens' && loweredMaxTokens ? { maxTokens: loweredMaxTokens } : {}) },
+    ...(requestId ? { requestId } : {}), ...(traceId ? { traceId } : {}), replayState: { response: {
     protocol, ...(reasoning.length ? { reasoning } : {}),
     ...(keptThinking.length ? { thinking: keptThinking } : {}),
     ...(Object.keys(signatures).length ? { signatures } : {}),
